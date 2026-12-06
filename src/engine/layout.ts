@@ -52,6 +52,8 @@ const weight = (k: number, f: number, n: number): number => (f < 0 ? 0 : n === 1
 export const stepId = (it: ItemNode, j: number): string => it.id + '#' + j;
 export const rulerId = (p: PartNode): string => p.id + '~ruler';
 const RULER_GAP = 14;
+/** How much taller the step being played is than the others: it takes a good part of the screen, within bounds. */
+export const stepExpand = (H: number): number => clamp((H - HEAD - RH) * 0.4, KEXP, 260);
 
 export function layout(root: Cell, input: LayoutInput): Layout {
   const out: Layout = {}, A = input.H - HEAD;
@@ -194,7 +196,8 @@ function laySteps(out: Layout, inp: LayoutInput, it: ItemNode, h: number, rw: nu
   const sc = im > 0 ? clamp(ch / chFull, 0.04, 1) : 1;        // the steps are scaled to the room the item has right now
   const cur = inp.cur(it), tops: number[] = [];
   let y = 6, pos = 0;
-  steps.forEach((_, j) => { const c = cur?.[j] ?? 0; tops[j] = y; pos += c * y; y += KH + KGAP + c * KEXP; });
+  const kx = stepExpand(inp.H);
+  steps.forEach((_, j) => { const c = cur?.[j] ?? 0; tops[j] = y; pos += c * y; y += KH + KGAP + c * kx; });
   const total = y + (it.model.kind === 'session' ? 96 : 12);
   const scroll = cur ? clamp(pos - chFull * 0.2, 0, Math.max(0, total - chFull)) : 0;
   const tot = steps.reduce((a, s) => a + s.weight, 0) || 1;
@@ -203,7 +206,7 @@ function laySteps(out: Layout, inp: LayoutInput, it: ItemNode, h: number, rw: nu
     let sx: number, sw: number;
     if (it.model.kind === 'avoid') { sx = clamp(((s.minute ?? 0) - 420) / 1020, 0, 1) * (miniW - 4); sw = 4; }
     else { sx = acc / tot * miniW; sw = Math.max(2, s.weight / tot * miniW - 2); acc += s.weight; }
-    const c = cur?.[j] ?? 0, ry = (tops[j]! - scroll) * sc, rhh = (KH + c * KEXP) * sc;
+    const c = cur?.[j] ?? 0, ry = (tops[j]! - scroll) * sc, rhh = (KH + c * kx) * sc;
     out[stepId(it, j)] = box({
       x: mix3(46 + sx, 12, 12, pa, pb), y: mix3(37 - by, ry, ry, pa, pb), w: mix3(sw, sw, rw - 24, pa, pb), h: mix3(7, Math.min(7, rhh), rhh, pa, pb),
       m: pb, cur: c, co: pb * smooth(26, 40, rhh),

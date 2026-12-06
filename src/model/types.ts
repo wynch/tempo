@@ -99,6 +99,8 @@ export interface Tick {
   amount?: number;
   /** For played sessions: how long it lasted. */
   seconds?: number;
+  /** How a session felt, when asked afterwards: 1 too easy, 0 right, -1 too hard. */
+  effort?: number;
 }
 
 /** A floating plan pinned to one day of its period: "gym 3× this week" refined to "on Tuesday". */

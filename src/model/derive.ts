@@ -79,7 +79,10 @@ export interface DayModel {
   items: ItemModel[];
   /** The groups that have at least one item, in order. */
   parts: { pi: number; name: string }[];
-  /** Per counter id: 0..1, or null when the counter does not apply that day. `all` is the day's overall score;
+  /** Minutes of activity logged that day: a tick's own length, else a nominal 10 minutes for a session and 2 for a count. */
+  minutes: number;
+  /** Per counter id: 0..1, or null when the counter does not apply that day. `all` is how much was logged
+   *  (an hour or more is 1): the log says what was done, it does not judge it against the plan;
    *  `events` is set on a day that holds an event, past or to come. */
   vals: Record<string, number | null>;
   /** Per counter id: the plain number (units, or 1/0 for done). */
@@ -197,26 +200,26 @@ export function buildDay(input: DeriveInput, key: DayKey): DayModel {
   const parts = names.map((name, pi) => ({ pi, name })).filter(p => items.some(it => it.part === p.pi));
 
   const vals: Record<string, number | null> = { all: 0 }, raw: Record<string, number> = {};
+  // what the log holds for the day, whatever was planned
+  const kinds = new Map(input.counters.map(c => [c.id, itemKind(c)]));
+  const minutes = dayTicks.reduce((a, t) => {
+    const k = kinds.get(t.counterId);
+    return a + (!k || k === 'avoid' ? 0 : t.seconds != null ? t.seconds / 60 : k === 'count' ? 2 : 10);
+  }, 0);
   if (!future) {
-    let sum = 0, cnt = 0;
     items.forEach(it => {
       if (it.away) return;                 // listed here, but it belongs to another day
       const ceiling = Math.max(1, it.target);
-      const floating = it.span !== 'day' && !it.placed;
       const val = it.span !== 'day' ? (it.n > 0 ? 1 : 0) : it.kind === 'count' ? clamp(it.n / Math.max(1, it.target), 0, 1)
         : it.kind === 'avoid' ? clamp(it.n / (2 * ceiling), 0, 1) : it.done ? 1 : 0;
       vals[it.counter.id] = val;
       raw[it.counter.id] = it.kind === 'count' || it.kind === 'avoid' ? it.n : it.done ? 1 : 0;
-      if (it.optional || floating) return;        // a floating plan is judged over its period, not day by day
-      cnt++;
-      // For something to avoid, a good day is one at or under the ceiling.
-      sum += it.kind === 'avoid' ? (it.n <= it.target ? 1 : clamp(1 - (it.n - it.target) / ceiling, 0, 1)) : val;
     });
-    vals.all = cnt ? sum / cnt : 0;
+    vals.all = clamp(minutes / 75, 0, 1);       // 15, 30, 45 and 60 minutes fall in the four colour steps
   }
   const events = items.filter(it => it.counter.event && !it.away);
   if (events.length) { vals.events = events.some(it => it.done) || !past ? 1 : 0.3; raw.events = events.length; }
-  return { key, past, today, items, parts, vals, raw };
+  return { key, past, today, items, parts, vals, raw, minutes };
 }
 
 /** The total shown at the end of a month row, for the current filter. */
@@ -227,7 +230,7 @@ export function monthSummary(days: DayModel[], filter: string, counters: Counter
   }
   const lived = days.filter(d => (d.past || d.today) && d.items.length);   // days with nothing to count say nothing
   if (!lived.length) return '';
-  if (filter === 'all') return Math.round(lived.reduce((a, d) => a + (d.vals.all ?? 0), 0) / lived.length * 100) + '%';
+  if (filter === 'all') { const m = lived.reduce((a, d) => a + d.minutes, 0); return m >= 1 ? spanText(m) : ''; }   // time logged over the month
   const c = counters.find(x => x.id === filter);
   const on = lived.filter(d => d.vals[filter] != null);
   if (!c || !on.length) return '';

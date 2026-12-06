@@ -54,7 +54,7 @@ test('missed applies to past days only, never to counts', () => {
   assert.ok(buildDay(input(), '2026-11-19').items.every(it => !it.missed));
 });
 
-test('day values: null in the future, a score in the past', () => {
+test('day values: null in the future, how much was logged in the past', () => {
   const past = buildDay(input(), '2026-11-10'), future = buildDay(input(), '2026-11-25');
   assert.ok(past.vals.all! > 0 && past.vals.all! <= 1);
   assert.equal(future.vals.water, undefined);
@@ -63,7 +63,7 @@ test('day values: null in the future, a score in the past', () => {
 
 test('month totals follow the filter', () => {
   const days = Array.from({ length: 18 }, (_, i) => buildDay(input(), '2026-11-' + String(i + 1).padStart(2, '0')));
-  assert.match(monthSummary(days, 'all', data.counters), /^\d+%$/);
+  assert.match(monthSummary(days, 'all', data.counters), /^\d+ h \d\d$/, 'the time logged, not a score against the plan');
   assert.match(monthSummary(days, 'cig', data.counters), /^\d+$/);
   assert.match(monthSummary(days, 'water', data.counters), /^\d+\.\d$/);
   assert.match(monthSummary(days, 'gym', data.counters), /^\d+\/8$/);   // 8 Mondays, Wednesdays and Fridays up to the 18th

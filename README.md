@@ -6,6 +6,7 @@ Training seen at every scale of time: from a 40-second step of a circuit to a wh
 
 One surface, one gesture. Pinch or scroll to change depth (year, month, week, day, part of day, item); tap to go in; drag to move to a neighbour. An activity is the same thing at every depth: a mark in the year, a row in the day, a list of steps when opened.
 
+- **Two levels.** Close up is for planning and for doing: the week ahead, today, the session that takes the whole screen while it plays. Zoom out and only the log is left: what was done, how long, and the events.
 - **Sessions, circuits, events.** Tick a class or a run, play a timed circuit step by step, put a workshop or a batizado on its date. Counts and limits are there too.
 - **Start from a template.** Capoeira class, roda, movement drill, music practice, strength circuit, Tabata, and more.
 - **Home workouts, no equipment.** Two complete weekly programs of capoeira-inspired sessions, about 23 minutes each, built on what the training literature supports: fast work first, strength in alternating pairs so the session never stops, a calm end, and enough hard sets a week for every muscle group.

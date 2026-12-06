@@ -14,7 +14,7 @@ import { figureSvg } from '../model/figure.ts';
 import { openExercises, openPrograms } from '../ui/programs.ts';
 import { applyUpdate, BUILD, updateAvailable, watchForUpdates } from '../ui/update.ts';
 import { clamp, ease, hhmm, lerp, mmss, smooth, spanText } from '../util.ts';
-import { HEAD, layout, P, rulerId, stepId, type Box, type Layout } from './layout.ts';
+import { HEAD, layout, P, rulerId, stepExpand, stepId, type Box, type Layout } from './layout.ts';
 import { buildYear, syncItems, type AnyNode, type Cell, type ItemNode, type KidView, type PartNode } from './tree.ts';
 
 /** A circuit being played. Kept after it ends so its rows can settle; replaced when it is played again. */
@@ -172,7 +172,7 @@ export function start(db: Db): void {
   function ensureCell(n: Cell): void {
     if (n.el) return;
     const future = n.lvl === 3 && !n.model!.past && !n.model!.today;
-    n.el = el('div', 'node l' + n.lvl + (n.lvl === 3 && n.model!.today ? ' today' : '') + (future ? ' future' : ''), n.parent ? n.parent.body! : surface);
+    n.el = el('div', 'node l' + n.lvl + (n.lvl === 3 && n.model!.today ? ' today' : '') + (future ? ' future' : '') + (n.lvl === 3 && n.model!.past ? ' past' : ''), n.parent ? n.parent.body! : surface);
     el('div', 'bg', n.el);
     if (n.lvl === 3) n.heat = el('div', 'heat', n.el);
     n.lab = el('div', 'lab', n.el, n.label);
@@ -249,7 +249,7 @@ export function start(db: Db): void {
       } else if (ev) {
         const days = ev.until ? 'day ' + (daysBetween(ev.day, m.day) + 1) + ' of ' + (daysBetween(ev.day, ev.until) + 1) : '';
         meas = m.done ? 'went' : m.missed ? 'missed' : [ev.minute != null ? hhmm(ev.minute) : '', ev.place ?? '', days].filter(Boolean).join(' · ');
-      } else meas = m.done ? hhmm(minutesOfDay(m.ticks[0]!.at)) : m.missed ? 'skipped' : m.optional ? 'optional' : len;
+      } else meas = m.done ? hhmm(minutesOfDay(m.ticks[0]!.at)) : m.missed ? 'not done' : m.optional ? 'optional' : len;
     } else if (m.kind === 'count') {
       p = clamp(m.n / Math.max(1, m.target), 0, 1); meas = m.n + ' / ' + m.target; glyph = '+1';
       if (m.span !== 'day') p = m.n > 0 ? 1 : 0;
@@ -264,18 +264,20 @@ export function start(db: Db): void {
         for (let j = run.idx + 1; j < steps.length; j++) left += steps[j]!.seconds!;
         p = run.prog = 1 - left / m.seconds;
         const st = steps[run.idx]!, many = (st.rounds ?? 1) > 1;      // where we are: the phase, and the round when it has several
-        meas = (st.block ?? (many ? 'Round' : st.label)) + (many ? ' ' + st.round + '/' + st.rounds : '') + ' · ' + mmss(left);
+        meas = [(st.block ?? (many ? 'Round' : '')) + (many ? ' ' + st.round + '/' + st.rounds : ''), mmss(left)].filter(Boolean).join(' · ');   // the step itself is named just below
         glyph = run.playing ? '❚❚' : '▶';
       } else if (m.done) {
         const took = m.ticks[m.ticks.length - 1]?.seconds ?? m.seconds;
-        p = 1; meas = 'Done · ' + Math.round(took / 60) + ' min'; glyph = '↺';
-      } else { p = 0; meas = m.missed ? 'skipped' : [focusText(seq), Math.round(m.seconds / 60) + ' min', level ? 'L' + (level > 0 ? '+' : '') + level : ''].filter(Boolean).join(' · '); glyph = '▶'; }
+        const felt = m.ticks[m.ticks.length - 1]?.effort;
+        p = 1; meas = 'Done · ' + Math.round(took / 60) + ' min' + (felt == null ? '' : felt > 0 ? ' · easy' : felt < 0 ? ' · hard' : ' · right'); glyph = '↺';
+      } else { p = 0; meas = m.missed ? 'not done' : [focusText(seq), Math.round(m.seconds / 60) + ' min', level ? 'L' + (level > 0 ? '+' : '') + level : ''].filter(Boolean).join(' · '); glyph = '▶'; }
     }
     // a plan that floats over a week or month is read against its whole period
     if (m.span !== 'day' && !live(run, it)) meas = (m.placed && !m.done ? 'planned · ' : '') + m.periodN + ' / ' + m.target + ' this ' + m.span;
     if (!it.el) return;
     it.el.style.setProperty('--p', String(p));
     it.el.classList.toggle('done', m.done);
+    it.el.classList.toggle('any', m.n > 0 || m.done);          // something was logged: the only items the far views show
     it.el.classList.toggle('missed', m.missed && !m.done);
     it.el.classList.toggle('floating', m.span !== 'day' && !m.placed && !m.done);
     if (it.meas!.textContent !== meas) it.meas!.textContent = meas;
@@ -468,6 +470,9 @@ export function start(db: Db): void {
     applyCell(root);
     placeNow();
     const it = focusItem(), o = it?.model.kind === 'session' ? smooth(DEEP - 0.5, DEEP - 0.08, S.z) : 0;
+    // two levels: far (year, month) is the log, and shows only what was done; close (week and deeper) is the plan and the session
+    stage.classList.toggle('far', S.z < 1.5);
+    stage.classList.toggle('playing', !!it && !!runOf(it)?.playing && S.z > DEEP - 0.5);
     ctl.style.opacity = String(o); ctl.style.pointerEvents = o > 0.5 ? 'auto' : 'none';
     const g = it && runOf(it)?.playing ? '❚❚' : '▶';
     if (playBtn.textContent !== g) playBtn.textContent = g;
@@ -526,7 +531,7 @@ export function start(db: Db): void {
   }
   function placeNow(): void {
     const y = nowIn(root, HEAD), ds = today && L[today.id], ms = todayMonth && L[todayMonth.id];
-    const on = y != null && y > HEAD + 1 && y < H - 1;
+    const on = y != null && y > HEAD + 1 && y < H - 1 && !stage.classList.contains('playing');   // not across a session that is playing
     nowEl.style.opacity = on ? '1' : '0';
     if (on) nowEl.style.transform = 'translateY(' + px(y) + ')';
     const stamp = nowEl.firstElementChild as HTMLElement, txt = hhmm(nowMin);
@@ -567,8 +572,8 @@ export function start(db: Db): void {
       r.playing = false; r.t = 0; r.prog = 1;
       const day = it.day.model!;
       // the session goes into the log: now if it is today's, else at midday of the day it was played for
-      db.addTick({ counterId: it.model.counter.id, at: day.today ? Date.now() : atMinute(day.key, 12 * 60), seconds: it.model.seconds });
-      askRate(it.model.counter.id);
+      const logged = db.addTick({ counterId: it.model.counter.id, at: day.today ? Date.now() : atMinute(day.key, 12 * 60), seconds: it.model.seconds });
+      askRate(it.model.counter.id, logged.id);
       if (S.z > DEEP - 0.5 && focusItem() === it) setTimeout(() => glide('z', 3, P.glide * 1.3), 500);   // fold back into the day
       return;
     }
@@ -580,20 +585,31 @@ export function start(db: Db): void {
 
   /* After a circuit with strength work, one question moves its level: the next session is a little harder or easier. */
   const rateEl = byIdEl('rate');
-  let rating: string | null = null, rateT = 0;
-  function askRate(counterId: string): void {
+  let rating: string | null = null, ratedTick = '', rateT = 0;
+  function askRate(counterId: string, tickId: string): void {
     const c = db.counters.find(x => x.id === counterId);
     if (!c?.sequence || !blocksOf(c.sequence).some(b => b.hard)) return;
-    rating = counterId; rateEl.classList.add('on');
+    rating = counterId; ratedTick = tickId; rateEl.classList.add('on');
     clearTimeout(rateT); rateT = window.setTimeout(() => rateEl.classList.remove('on'), 45000);
   }
   function rate(d: number): void {
     const c = db.counters.find(x => x.id === rating);
     rateEl.classList.remove('on'); rating = null;
+    db.setEffort(ratedTick, d);                 // the log keeps how it felt
     if (!c || !d) return;
     const level = clamp((c.level ?? 0) + d, MIN_LEVEL, MAX_LEVEL);
     if (level !== (c.level ?? 0)) db.saveCounter({ ...c, level });
   }
+
+  /* The screen stays on while a session plays. */
+  let awake = false, lock: WakeLockSentinel | null = null;
+  function keepAwake(on: boolean): void {
+    if (on === awake) return;
+    awake = on;
+    if (!on) { void lock?.release().catch(() => {}); lock = null; return; }
+    void navigator.wakeLock?.request('screen').then(l => { if (awake) lock = l; else void l.release(); }).catch(() => {});
+  }
+  document.addEventListener('visibilitychange', () => { if (awake && document.visibilityState === 'visible') { awake = false; keepAwake(true); } });
 
   /* ---- frame loop ---- */
   let last = performance.now();
@@ -618,6 +634,7 @@ export function start(db: Db): void {
     });
     const rbT = todayLive ? 1 : 0;
     if (Math.abs(rbT - S.rb) > 0.002) { S.rb += (rbT - S.rb) * Math.min(1, dt * 7); dirty = true; } else S.rb = rbT;
+    keepAwake(!!rr && rr.playing);
     if (dirty) { dirty = false; apply(); }
     requestAnimationFrame(frame);
   }
@@ -976,6 +993,7 @@ export function start(db: Db): void {
 
   function resize(): void {
     W = stage.clientWidth; H = stage.clientHeight;
+    stage.style.setProperty('--fs', px(clamp(stepExpand(H) - 58, 92, 150)));     // the figure of the step being played
     tree.byId.forEach(n => { if (isCell(n)) n.sig = ''; });
     dirty = true;
   }

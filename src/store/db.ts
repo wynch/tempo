@@ -122,6 +122,12 @@ export class Db {
     this.emit({ days: [keyOfMs(t.at)] });
     return t;
   }
+  /** Notes how a logged session felt. */
+  setEffort(id: Id, effort: number): void {
+    const t = this.ticks.get(id); if (!t) return;
+    t.effort = effort; this.store.save('tick', t);
+    this.emit({ days: [keyOfMs(t.at)] });
+  }
   removeTick(id: Id): void {
     const t = this.ticks.get(id); if (!t) return;
     const key = keyOfMs(t.at);

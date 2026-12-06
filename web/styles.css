@@ -280,9 +280,9 @@ body{-webkit-touch-callout:none}
 .excard em{font-style:normal;font-size:12px;color:var(--now)}
 .excard small{color:var(--mute);font-size:12px;line-height:1.35}
 /* the current step of a circuit shows its figure beside the cue */
-.kid .kfig{position:absolute;left:10px;top:12px;width:92px;height:92px;opacity:calc(var(--cur,0)*var(--co,0));pointer-events:none}
-.kid.hasfig .kl{left:calc(14px + 96px*var(--cur))}
-.kid.hasfig .kl em{max-width:calc(100vw - 170px)}
+.kid .kfig{position:absolute;left:10px;top:12px;width:var(--fs,92px);height:var(--fs,92px);opacity:calc(var(--cur,0)*var(--co,0));pointer-events:none}
+.kid.hasfig .kl{left:calc(14px + (var(--fs,92px) + 4px)*var(--cur))}
+.kid.hasfig .kl em{max-width:calc(100vw - var(--fs,92px) - 78px);height:calc(54px*var(--cur,0))}
 
 /* a breathing step: a ring around the figure grows for 4 seconds and shrinks for 6 */
 .kid.breathe .kfig::after{content:"";position:absolute;inset:2px;border-radius:50%;border:2px solid var(--now);animation:breath 10s ease-in-out infinite}
@@ -304,3 +304,12 @@ body{-webkit-touch-callout:none}
 .steprow input[data-f=name]{flex:1;min-width:0}
 .panel .steprow input[type=number]{width:54px;flex:none}
 .steprow select{width:82px;flex:none}
+
+/* Two levels. Far (year, month) is the log: only what was done shows. Close (week and deeper) is the plan and the session. */
+.far .item:not(.any){opacity:0}
+/* close up, a past day steps back: what was not done is no mark at all, and a faint row once the day is open */
+.l3.past .item:not(.any){opacity:calc(var(--co,0)*.5)}
+.l3.past>.lab b,.l3.past>.lab span{color:var(--mute)}
+/* while a session plays, the rest of the app steps back */
+#wk{transition:opacity .4s}
+.playing #wk{opacity:.3}
