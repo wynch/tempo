@@ -1,7 +1,8 @@
 // The database as the app sees it: all records in memory, every change written through to a
 // Persistence (IndexedDB in the browser, memory in tests). The export format is the data itself.
 
-import { addDays, dayKey, keyOfMs, parseKey } from '../model/dates.ts';
+import { addDays, dayKey, keyOfMs, parseKey, weekday } from '../model/dates.ts';
+import { planOn } from '../model/derive.ts';
 import type { Counter, DayKey, DbData, Id, Placement, Plan, Settings, Tick } from '../model/types.ts';
 import { newId } from '../util.ts';
 
@@ -162,11 +163,42 @@ export class Db {
   }
   /** Pins a floating plan to a day, or unpins it if it was already there. Returns whether it is now pinned. */
   togglePlacement(counterId: Id, day: DayKey): boolean {
-    const old = this.placements.find(p => p.counterId === counterId && p.day === day);
+    const old = this.mark(counterId, day, false);
     if (old) { this.placements = this.placements.filter(p => p !== old); this.store.remove('placement', old.id); }
     else { const p: Placement = { id: newId('l'), counterId, day }; this.placements.push(p); this.store.save('placement', p); }
     this.emit({ days: [day] });
     return !old;
+  }
+  private mark(counterId: Id, day: DayKey, off: boolean): Placement | undefined {
+    return this.placements.find(p => p.counterId === counterId && p.day === day && !!p.off === off);
+  }
+  private addMark(counterId: Id, day: DayKey, off: boolean): void {
+    const p: Placement = { id: newId('l'), counterId, day, ...(off ? { off: true } : {}) };
+    this.placements.push(p); this.store.save('placement', p);
+  }
+  private dropMark(p: Placement): void { this.placements = this.placements.filter(x => x !== p); this.store.remove('placement', p.id); }
+  private lift(counterId: Id, day: DayKey): void {
+    const pin = this.mark(counterId, day, false);
+    if (pin) this.dropMark(pin); else if (!this.mark(counterId, day, true)) this.addMark(counterId, day, true);
+  }
+  private land(counterId: Id, day: DayKey): void {
+    const off = this.mark(counterId, day, true);
+    if (off) { this.dropMark(off); return; }
+    const usual = planOn(this.plans, counterId, day, weekday(parseKey(day)))?.level === 'day';
+    if (!usual && !this.mark(counterId, day, false)) this.addMark(counterId, day, false);
+  }
+  /** "Not this time": one planned session leaves its day. The plan is untouched, and the other days with it. */
+  skip(counterId: Id, day: DayKey): void { this.lift(counterId, day); this.emit({ days: [day] }); }
+  /** Puts back a session that was skipped or moved away. */
+  unskip(counterId: Id, day: DayKey): void {
+    const off = this.mark(counterId, day, true); if (!off) return;
+    this.dropMark(off); this.emit({ days: [day] });
+  }
+  /** Moves one planned session to another day, this once. */
+  move(counterId: Id, from: DayKey, to: DayKey): void {
+    if (from === to) return;
+    this.lift(counterId, from); this.land(counterId, to);
+    this.emit({ days: [from, to] });
   }
   /** The plan of a counter that is still running (no end date). */
   openPlan(counterId: Id): Plan | undefined { return this.plans.find(p => p.counterId === counterId && !p.until); }

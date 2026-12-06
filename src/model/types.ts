@@ -103,11 +103,15 @@ export interface Tick {
   effort?: number;
 }
 
-/** A floating plan pinned to one day of its period: "gym 3× this week" refined to "on Tuesday". */
+/** One planned session put on a day, or taken off it. A floating plan pinned to a day ("gym 3× this week" refined
+ *  to "on Tuesday"); a session of a day plan moved to a day it does not usually fall on; or, with `off`, a session
+ *  that will not be held on its usual day ("not this time"). The plan itself is never touched. */
 export interface Placement {
   id: Id;
   counterId: Id;
   day: DayKey;
+  /** Not on this day: the plan's session there is skipped, or was moved elsewhere. */
+  off?: boolean;
 }
 
 export interface Part {

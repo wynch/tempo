@@ -16,6 +16,7 @@ One surface, one gesture. Pinch or scroll to change depth (year, month, week, da
 - **Events stay in sight.** A diamond on their day in the year, and the next ones listed on today with the days left.
 - **Training time adds up.** Each week and month shows the hours trained.
 - **Any rhythm.** Every day, some weekdays, or so many times a week or a month.
+- **Plan the week.** Open a week and tap Plan: every day with its sessions, the muscle groups covered, and what is still to place. Move one session to another day or skip it this once, there or by holding it and carrying it; the rhythm stays as it is.
 - **Plan loosely, then refine.** "Gym three times this week" floats over the week; drag it onto a day when you know which.
 - **Edit in place.** Long-press a row to edit it, or the day itself to add something there. Swipe a row right to tick it, left to edit.
 - **Readable at a glance.** The year is one strip per month; filter it by activity to see streaks and gaps.

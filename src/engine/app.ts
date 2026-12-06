@@ -3,7 +3,7 @@
 
 import { atMinute, dayOfYear, daysInMonth, daysInYear, keyOfMs, minutesOfDay, MONTHS, parseKey } from '../model/dates.ts';
 import { buildDay, daysBetween, monthSummary, partAt, periodKeys, step5, type DayModel } from '../model/derive.ts';
-import { exercise, focusText } from '../model/exercises.ts';
+import { exercise, focusText, GROUPS, weekLog } from '../model/exercises.ts';
 import { blocksOf, MAX_LEVEL, MIN_LEVEL } from '../model/sequence.ts';
 import type { DayKey } from '../model/types.ts';
 import type { Db } from '../store/db.ts';
@@ -12,6 +12,7 @@ import { seed } from '../store/seed.ts';
 import { closeSheet, openCounters, openEditor, sheetOpen, type EditorHost } from '../ui/editor.ts';
 import { figureSvg } from '../model/figure.ts';
 import { openExercises, openPrograms } from '../ui/programs.ts';
+import { canMove, openWeek } from '../ui/week.ts';
 import { applyUpdate, BUILD, updateAvailable, watchForUpdates } from '../ui/update.ts';
 import { clamp, ease, hhmm, lerp, mmss, smooth, spanText } from '../util.ts';
 import { HEAD, layout, P, rulerId, stepExpand, stepId, type Box, type Layout } from './layout.ts';
@@ -127,6 +128,9 @@ export function start(db: Db): void {
     days.forEach(d => d.model!.items.forEach(it => { if (it.span === span) latest.set(it.counter.id, it); }));
     n.tray.replaceChildren();
     if (n.lvl === 1) { const t = trained(days); if (t) el('span', 'chip time', n.tray).textContent = t; }   // the month's training time
+    if (n.lvl === 2 && n.kids[6]!.key >= todayKey && db.counters.length) {      // a week not yet over can be planned as a whole
+      const b = el('button', 'chip plan', n.tray); b.textContent = 'Plan'; b.dataset.act = 'plan';
+    }
     latest.forEach(it => {
       if (it.away || it.counter.event) return;
       const chip = el('span', 'chip' + (it.periodN >= it.target ? ' met' : ''), n.tray!);
@@ -146,6 +150,12 @@ export function start(db: Db): void {
   }
   /** The total at the end of a row: a month's score in the year, a week's training time in the month. */
   const sumText = (n: Cell): string => (n.lvl === 2 ? trained(n.kids) : monthText(n));
+  /** A week of the log by muscle group: seven small bars, full once the group had its hard sets. */
+  function fillBal(w: Cell): void {
+    if (!w.bal) return;
+    const log = weekLog(w.kids.map(d => d.model!));
+    w.bal.innerHTML = !log ? '' : GROUPS.map(([g, name]) => '<i class="' + (log[g] >= 1 ? 'full' : '') + '" style="--v:' + log[g].toFixed(2) + '" title="' + name + '"></i>').join('');
+  }
   function monthText(m: Cell): string {
     const days: DayModel[] = [];
     m.kids.forEach(w => w.kids.forEach(d => { if (!d.out) days.push(d.model!); }));
@@ -178,6 +188,7 @@ export function start(db: Db): void {
     n.lab = el('div', 'lab', n.el, n.label);
     n.body = el('div', 'nbody', n.el);
     if (n.lvl === 1 || n.lvl === 2) n.sum = el('div', 'sum', n.el, sumText(n));
+    if (n.lvl === 2) { n.bal = el('div', 'bal', n.el); fillBal(n); }
     if (n.lvl === 0) { n.legend = el('div', 'legend', n.el); fillLegend(); }   // the year's title bar carries the counter filter
     if (n.lvl === 1 || n.lvl === 2) { n.tray = el('div', 'tray', n.el); fillTray(n); }
     n.el.dataset.id = n.id;
@@ -306,6 +317,7 @@ export function start(db: Db): void {
         const m = d.out ? null : d.parent!.parent!;
         if (m?.sum) m.sum.textContent = monthText(m);
         const w = d.parent!; if (w.sum) w.sum.textContent = sumText(w);
+        fillBal(w);
         fillTray(d.parent!); if (m) fillTray(m);
       });
     });
@@ -322,7 +334,7 @@ export function start(db: Db): void {
       syncItems(d, tree.byId);
       paintDay(d);
     });
-    tree.byId.forEach(n => { if (!isCell(n)) return; n.sig = ''; if (n.sum) n.sum.textContent = sumText(n); fillTray(n); });
+    tree.byId.forEach(n => { if (!isCell(n)) return; n.sig = ''; if (n.sum) n.sum.textContent = sumText(n); fillBal(n); fillTray(n); });
     setDirect('f3', clamp(S.f3, 0, Math.max(0, focusCell(3).parts.length - 1)));
     setDirect('f4', clamp(S.f4, 0, Math.max(0, (focusPart()?.items.length ?? 1) - 1)));
     showEmpty();
@@ -357,6 +369,11 @@ export function start(db: Db): void {
       const so = s.r * clamp(1 - s.m * 4, 0, 1) * smooth(20, 30, s.h);
       n.sum!.style.opacity = so.toFixed(3);
       if (so > 0.01) n.sum!.style.transform = 'translateY(' + px((s.h - 16) / 2 + (n.lvl === 2 ? 17 : 0)) + ')';   // a week's total sits under its name
+      if (n.bal) {                                  // and under it, the week by muscle group, when the row has the room
+        const bo = so * smooth(64, 84, s.h);
+        n.bal.style.opacity = bo.toFixed(3);
+        if (bo > 0.01) n.bal.style.transform = 'translateY(' + px((s.h - 16) / 2 + 38) + ')';
+      }
     }
     if (n.tray) {
       n.tray.style.opacity = (smooth(0.6, 1, s.m) * clamp(1 - s.tz * 2.5, 0, 1)).toFixed(3);
@@ -689,7 +706,7 @@ export function start(db: Db): void {
     clearTimeout(wheelT); wheelT = window.setTimeout(() => { wheelT = 0; settle(); }, 170);
   }, { passive: false });
 
-  interface Gesture { mode: 'tap' | 'pinch' | 'drag' | 'year' | 'refine' | 'swipe' | 'none'; item?: ItemNode; dx: number; chip?: HTMLElement; ghost?: HTMLElement; drop?: Cell; x: number; y: number; t: number; target: Element | null; d0: number; z0: number; key: Key; max: number; start: number; dy: number }
+  interface Gesture { mode: 'tap' | 'pinch' | 'drag' | 'year' | 'refine' | 'swipe' | 'move' | 'none'; item?: ItemNode; skip?: boolean; dx: number; chip?: HTMLElement; ghost?: HTMLElement; drop?: Cell; x: number; y: number; t: number; target: Element | null; d0: number; z0: number; key: Key; max: number; start: number; dy: number }
   const ptrs = new Map<number, { x: number; y: number }>();
   let g: Gesture | null = null;
   const mid = (): { x: number; y: number; d: number } => {
@@ -708,7 +725,7 @@ export function start(db: Db): void {
       // a long press edits what is under the finger; the row shows the press building up
       const target = e.target as Element, row = rowAt(target);
       if (row) { pressed = row.el!; pressed.classList.add('pressing'); }
-      holdT = window.setTimeout(() => { if (g?.mode === 'tap') { g.mode = 'none'; hold(target); } endPress(); }, HOLD_MS);
+      holdT = window.setTimeout(() => { if (g?.mode === 'tap') { g.mode = 'none'; hold(target, g); } endPress(); }, HOLD_MS);
     } else endPress();
     if (ptrs.size === 2) { const c = mid(); pickFocus(c.x, c.y); g = gesture({ mode: 'pinch', d0: c.d, z0: S.z }); }
   });
@@ -716,6 +733,7 @@ export function start(db: Db): void {
     if (!ptrs.has(e.pointerId) || !g) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (g.mode === 'refine') { refineMove(g, e.clientX, e.clientY); return; }
+    if (g.mode === 'move') { moveDrag(g, e.clientX, e.clientY); return; }
     if (g.mode === 'pinch' && ptrs.size >= 2) { const c = mid(); zoomTo(g.z0 + Math.log2(c.d / g.d0) * 0.95, c.x, c.y); return; }
     if (g.mode === 'tap' && Math.abs(e.clientX - g.x) > 9 && Math.abs(e.clientX - g.x) > Math.abs(e.clientY - g.y)) {
       // sideways on a row of the open day: the row follows the finger and shows what letting go will do
@@ -760,6 +778,7 @@ export function start(db: Db): void {
       return;
     }
     if (g.mode === 'refine') { refineEnd(g, e.type === 'pointerup'); g = null; return; }
+    if (g.mode === 'move') { moveEnd(g, e.type === 'pointerup'); g = null; return; }
     if (g.mode === 'pinch') { if (ptrs.size < 2) { settle(); g = gesture({}); } return; }
     if (g.mode === 'year') { if (Math.abs(g.dy) > 70) gotoYear(year + (g.dy < 0 ? 1 : -1)); }
     else if (g.mode === 'drag') {
@@ -783,7 +802,10 @@ export function start(db: Db): void {
   /** Rows can be swiped and the day long-pressed while the day or one of its parts is the open cell. */
   const rowsAreLive = (): boolean => { const Lc = Math.round(S.z); return Lc === 3 || Lc === 4; };
   function endPress(): void { clearTimeout(holdT); pressed?.classList.remove('pressing'); pressed = null; }
-  function hold(t: Element): void {
+  function hold(t: Element, gs: Gesture): void {
+    const at = nodeAt(t);
+    // in the week, a long press lifts one planned session: carry it to another day, or to "Not this time"
+    if (Math.round(S.z) === 2 && at && at.lvl === 5 && at.day.parent === focusCell(2) && canMove(at.model, todayKey)) { liftItem(gs, at); return; }
     const row = rowAt(t);
     if (row) { openEditor(host, row.model.counter.id); return; }
     if (!rowsAreLive() || t.closest('[data-act]')) return;
@@ -811,6 +833,34 @@ export function start(db: Db): void {
   function refineEnd(gs: Gesture, dropped: boolean): void {
     gs.ghost?.remove(); gs.chip!.classList.remove('lifted'); gs.drop?.el?.classList.remove('drop');
     if (dropped && gs.ghost && gs.drop) db.togglePlacement(gs.chip!.dataset.cid!, gs.drop.key);
+  }
+
+  /* Move: in the week, a session held under the finger is lifted and carried to another day, this once.
+     Dropped on the bar at the bottom it is skipped. The plan itself does not change. */
+  const skipEl = byIdEl('skip');
+  function liftItem(gs: Gesture, it: ItemNode): void {
+    const c = it.model.counter;
+    gs.mode = 'move'; gs.item = it;
+    gs.ghost = el('span', 'chip ghost', stage);
+    gs.ghost.textContent = c.short ?? c.name; gs.ghost.style.setProperty('--c', 'var(--c-' + c.color + ')');
+    it.el!.classList.add('lifted'); stage.classList.add('moving');
+    navigator.vibrate?.(8);
+    moveDrag(gs, gs.x, gs.y);
+  }
+  function moveDrag(gs: Gesture, x: number, y: number): void {
+    const box = stage.getBoundingClientRect(), under = document.elementFromPoint(x, y);
+    gs.ghost!.style.transform = 'translate(' + px(x - box.left) + ',' + px(y - box.top) + ') translate(-50%, -150%)';
+    const skip = !!under?.closest('#skip'), hit = skip ? undefined : upTo(nodeAt(under), 3);
+    const day = hit && hit.lvl === 3 && hit.key >= todayKey && hit.key !== gs.item!.model.day ? hit : undefined;
+    if (day !== gs.drop) { gs.drop?.el?.classList.remove('drop'); day?.el?.classList.add('drop'); gs.drop = day; }
+    gs.skip = skip; skipEl.classList.toggle('drop', skip);
+  }
+  function moveEnd(gs: Gesture, dropped: boolean): void {
+    const m = gs.item!.model;
+    gs.ghost?.remove(); gs.item!.el?.classList.remove('lifted'); gs.drop?.el?.classList.remove('drop');
+    stage.classList.remove('moving'); skipEl.classList.remove('drop');
+    if (!dropped) return;
+    if (gs.skip) db.skip(m.counter.id, m.day); else if (gs.drop) db.move(m.counter.id, m.day, gs.drop.key);
   }
 
   // Step to the neighbouring cell. Weeks cross month ends: a straddling week has a copy in each month,
@@ -945,6 +995,7 @@ export function start(db: Db): void {
     else if (a === 'counters') openCounters(host);
     else if (a === 'exercises') openExercises(host);
     else if (a === 'rate') rate(Number(e.dataset.v));
+    else if (a === 'plan') { const wk = focusCell(2); openWeek(host, () => wk.kids.map(d => d.model!), wk === todayWeek ? 'This week' : 'Week ' + wk.crumb.slice(1)); }
     else if (a === 'programs') { const wk = focusCell(2); openPrograms(host, () => wk.kids.map(d => d.model!), wk === todayWeek ? 'This week' : 'Week ' + wk.crumb.slice(1)); }
     else if (a === 'clear') {
       if (confirm('Remove every activity and everything logged? Export first if you want to keep it.')) void db.replace(emptyData());

@@ -91,6 +91,24 @@ export function focusText(seq: Sequence): string {
   return top.slice(0, top[1] && top[1].s >= top[0]!.s * 0.5 ? 2 : 1).map(x => x.name).join(', ');
 }
 
+/** Minutes a week that fill the bar of the two groups that have no sets. Mobility: five minutes a week is where
+ *  stretching starts to pay (Thomas 2018). Cardio: ten is a round number of ours, not a finding. */
+export const WEEK_MINUTES: Partial<Record<Group, number>> = { mobility: 5, cardio: 10 };
+/** A week of the log by muscle group, each 0..1: the hard sets played against `MIN_SETS`, and for cardio and
+ *  mobility the minutes played against `WEEK_MINUTES`. null when no circuit with known exercises was played. */
+export function weekLog(days: DayModel[]): Focus | null {
+  const sets = noFocus(), secs = noFocus();
+  days.forEach(d => d.items.forEach(it => {
+    if (!it.counter.sequence || !it.ticks.length) return;
+    const seq = leveled(it.counter.sequence, it.counter.level ?? 0), s = setsOf(seq), f = focusOf(seq);
+    GROUPS.forEach(([g]) => { sets[g] += s[g] * it.ticks.length; secs[g] += f[g] * it.ticks.length; });
+  }));
+  if (!GROUPS.some(([g]) => secs[g] > 0)) return null;
+  const out = noFocus();
+  GROUPS.forEach(([g]) => { const m = WEEK_MINUTES[g]; out[g] = Math.min(1, m ? secs[g] / 60 / m : sets[g] / MIN_SETS); });
+  return out;
+}
+
 export interface Balance { planned: Focus; done: Focus; sets: Focus }
 /** The fewest hard sets a week that a muscle group needs to progress (Iversen et al. 2021). */
 export const MIN_SETS = 4;

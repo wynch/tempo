@@ -59,6 +59,8 @@ export interface ItemModel {
   periodN: number;
   /** A floating plan that has been pinned to this day: it then behaves like a plan for the day. */
   placed: boolean;
+  /** A session of a day plan moved here from the day it usually falls on. */
+  moved: boolean;
   /** For an event listed under "Coming up" on today: how many days until it starts. 0 everywhere else. */
   away: number;
 }
@@ -104,6 +106,10 @@ export function planOn(plans: Plan[], counterId: Id, key: DayKey, wd: number): P
     p.counterId === counterId && p.from <= key && (!p.until || key <= p.until) &&
     (p.level !== 'day' || !p.weekdays || p.weekdays.includes(wd)));
 }
+
+/** The day plan of a counter in force on a date, whatever its weekdays: what a session moved to that date follows. */
+export const dayPlanOn = (plans: Plan[], counterId: Id, key: DayKey): Plan | undefined =>
+  plans.find(p => p.counterId === counterId && p.level === 'day' && p.from <= key && (!p.until || key <= p.until));
 
 export const daysBetween = (a: DayKey, b: DayKey): number => Math.round((parseKey(b).getTime() - parseKey(a).getTime()) / 86400000);
 /** How many events still to come are listed on today. */
@@ -165,12 +171,18 @@ export function buildDay(input: DeriveInput, key: DayKey): DayModel {
       items.push({
         id: c.id + '@' + key, counter: c, kind, day: key, optional: !!c.optional, done, missed: on && past && !done,
         part: away ? nParts + 3 : ev.minute != null ? partAt(input.settings, ev.minute) : 0,
-        n: ticks.length, target: 1, ticks, steps: [], seconds: 0, span: 'day', periodN: ticks.length, placed: false, away,
+        n: ticks.length, target: 1, ticks, steps: [], seconds: 0, span: 'day', periodN: ticks.length, placed: false, moved: false, away,
       });
       return;
     }
-    const plan = planOn(input.plans, c.id, key, wd), span: Span = plan?.level ?? 'day';
+    const marks = (input.placements ?? []).filter(p => p.counterId === c.id && p.day === key);
+    let plan = planOn(input.plans, c.id, key, wd), moved = false;
+    // one session moved here from its usual day follows the same plan
+    if (!plan && marks.some(p => !p.off)) { plan = dayPlanOn(input.plans, c.id, key); moved = !!plan; }
+    const span: Span = plan?.level ?? 'day';
     const ticks = dayTicks.filter(t => t.counterId === c.id).sort((a, b) => a.at - b.at);
+    // "not this time": the session was skipped or moved away, and leaves the day unless it was done after all
+    if (span === 'day' && plan && !ticks.length && marks.some(p => p.off)) return;
     // An avoid counter is something you log when it happens: it has no place on a future day.
     const shown = ticks.length > 0 || (!!plan && !(kind === 'avoid' && future)) || (kind === 'avoid' && today);
     if (!shown) return;
@@ -178,7 +190,7 @@ export function buildDay(input: DeriveInput, key: DayKey): DayModel {
     const target = plan?.target ?? (kind === 'count' ? 1 : 0);
     // A week or month plan floats over its period, unless it has been pinned to this day ("refined").
     const period = span === 'day' ? [key] : periodKeys(key, span);
-    const pins = span === 'day' ? [] : (input.placements ?? []).filter(p => p.counterId === c.id && period.includes(p.day));
+    const pins = span === 'day' ? [] : (input.placements ?? []).filter(p => p.counterId === c.id && !p.off && period.includes(p.day));
     const placed = pins.some(p => p.day === key), floating = span !== 'day' && !placed;
     // Once as many days are pinned as the plan asks for, it no longer floats over the other days.
     if (floating && pins.length >= target && !ticks.length) return;
@@ -191,7 +203,7 @@ export function buildDay(input: DeriveInput, key: DayKey): DayModel {
     items.push({
       id: c.id + '@' + key, counter: c, kind, day: key, part: Math.max(0, partIndex), optional: !!c.optional,
       done, missed: !floating && past && !done && (kind === 'check' || kind === 'session'), n, target, ticks, steps: st,
-      seconds: kind === 'session' ? st.reduce((a, s) => a + (s.seconds ?? 0), 0) : 0, span, periodN, placed, away: 0,
+      seconds: kind === 'session' ? st.reduce((a, s) => a + (s.seconds ?? 0), 0) : 0, span, periodN, placed, moved, away: 0,
     });
   });
   items.sort((a, b) => a.part - b.part);

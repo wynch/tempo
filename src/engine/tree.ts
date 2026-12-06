@@ -65,7 +65,7 @@ export interface Cell {
   items: ItemNode[];
   parts: PartNode[];
   // view state
-  el?: HTMLElement; lab?: HTMLElement; body?: HTMLElement; heat?: HTMLElement; sum?: HTMLElement; legend?: HTMLElement; tray?: HTMLElement;
+  el?: HTMLElement; lab?: HTMLElement; body?: HTMLElement; heat?: HTMLElement; sum?: HTMLElement; bal?: HTMLElement; legend?: HTMLElement; tray?: HTMLElement;
   off?: boolean; bodyOff?: boolean; sig?: string;
 }
 

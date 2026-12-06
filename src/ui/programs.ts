@@ -30,7 +30,7 @@ export function addProgram(host: EditorHost, p: Program): number {
   return added;
 }
 
-function balanceHtml(days: DayModel[], title: string): string {
+export function balanceHtml(days: DayModel[], title: string): string {
   const b = weekBalance(days), max = Math.max(1, ...GROUPS.map(([g]) => Math.max(b.planned[g], b.done[g])));
   if (!GROUPS.some(([g]) => b.planned[g] + b.done[g] > 0)) {
     return `<p class="empty">${esc(title)} has no circuit with known exercises yet. Add a program below, or build a circuit: step names from the library count towards their muscle groups.</p>`;
