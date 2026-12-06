@@ -57,7 +57,7 @@ test('every exercise has a drawing that stays in its box and colours what it wor
     const pts = [pose.head, pose.sh, pose.hip, ...pose.armA, ...pose.armB, ...pose.legA, ...pose.legB];
     pts.forEach(([px, py]) => assert.ok(px >= 3 && px <= 97 && py >= 3 && py <= 91, x.name + ' at ' + px + ',' + py));
     const svg = figureSvg(x.name);
-    assert.match(svg, /class="on"/, x.name + ' shows its main group');
+    assert.match(svg, /class="on[ "]/, x.name + ' shows its main group');
   });
   assert.equal(Object.keys(POSES).length, EXERCISES.length);
   assert.equal(figureSvg('My own move'), '');

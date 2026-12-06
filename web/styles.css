@@ -263,14 +263,16 @@ body{-webkit-touch-callout:none}
 .program>button:disabled{color:var(--mute)}
 
 /* exercise figures: a body in a neutral tone, the working parts in the accent colour */
-.fig{display:block;width:100%;height:100%;--body:color-mix(in srgb,var(--ink) 30%,var(--paper))}
-.fig line{stroke:var(--body);stroke-linecap:round}
-.fig circle{fill:var(--body)}
-.fig .floor{stroke:var(--line)}
-.fig .far{opacity:.55}
-.fig line.on{stroke:var(--now)} .fig circle.on{fill:var(--now)}
-.fig line.on2{stroke:color-mix(in srgb,var(--now) 55%,var(--body))} .fig circle.on2{fill:color-mix(in srgb,var(--now) 55%,var(--body))}
-.fig text{font-size:13px;fill:color-mix(in srgb,var(--now) 55%,var(--body));text-anchor:middle} .fig text.on{fill:var(--now)}
+.fig{display:block;width:100%;height:100%;--body:color-mix(in srgb,var(--ink) 30%,var(--paper));--hot:var(--now);--warm:color-mix(in srgb,var(--now) 50%,var(--body))}
+.fig path,.fig circle,.fig ellipse{fill:var(--body)}
+.fig .near path,.fig .near circle{stroke:var(--figbg,var(--card));stroke-width:.9;paint-order:stroke}
+.fig .floor{stroke:var(--line);stroke-width:1.5;stroke-linecap:round}
+.fig .far{opacity:.6}
+.fig .on{fill:var(--hot)} .fig .on2{fill:var(--warm)}
+.fig .band{stroke-linejoin:round;stroke-width:1.6} .fig .band.on{stroke:var(--hot)} .fig .band.on2{stroke:var(--warm)}
+.fig .move{fill:none;stroke:var(--ink);stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;opacity:.7}
+.fig .move.dash{stroke-dasharray:2.5 3}
+.fig text{font-size:13px;fill:var(--warm);text-anchor:middle} .fig text.on{fill:var(--hot)}
 .exgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .excard{display:flex;flex-direction:column;gap:4px;padding:10px;border-radius:14px;background:var(--card)}
 .excard .pic{width:100%;aspect-ratio:1}

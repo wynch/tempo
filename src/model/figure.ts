@@ -1,4 +1,5 @@
 // A drawing per exercise: a side-view body built from joint positions, with the parts that work coloured.
+// Limbs taper, the torso has a chest, a belly and a back, and an arrow shows the movement where there is one.
 // Pure: a pose and its muscle groups in, an SVG string out. Colours come from the stylesheet (.fig classes).
 
 import { exercise, type Group } from './exercises.ts';
@@ -13,6 +14,9 @@ export interface Pose {
   front?: Pt;
   /** A wall at this x, for the handstand. */
   wall?: number;
+  /** The path the moving part follows, as a curve through three points, drawn as an arrow. `both` puts a head at each end. */
+  move?: [Pt, Pt, Pt];
+  both?: boolean;
 }
 
 const P = (head: Pt, sh: Pt, hip: Pt, armA: [Pt, Pt], armB: [Pt, Pt], legA: [Pt, Pt], legB: [Pt, Pt], extra: Partial<Pose> = {}): Pose =>
@@ -57,9 +61,39 @@ export const POSES: Record<string, Pose> = {
   'Spinal twist': P([18, 81], [30, 84], [54, 84], [[30, 73], [31, 61]], [[26, 76], [20, 68]], [[66, 68], [80, 80]], [[64, 71], [77, 83]], { front: UP }),
 };
 
+// where the body moves: one arrow per exercise that has a clear direction (`true` = there and back)
+const MOVES: Record<string, [Pt, Pt, Pt, boolean?]> = {
+  'Cocorinha squat': [[27, 40], [27, 58], [27, 76], true],
+  'Jump squats': [[28, 72], [28, 52], [28, 32]],
+  'Meia lua de frente': [[90, 58], [97, 42], [86, 28]],
+  'Queixada': [[84, 22], [97, 34], [90, 54]],
+  'Armada': [[92, 62], [99, 46], [90, 32]],
+  'Bênção': [[66, 63], [78, 64], [93, 63]],
+  'Martelo': [[72, 18], [88, 16], [94, 32]],
+  'Ginga with kicks': [[84, 64], [92, 52], [84, 38]],
+  'Rolê': [[38, 44], [52, 33], [68, 43]],
+  'Push-ups': [[93, 48], [93, 64], [93, 82], true],
+  'Negativa push-ups': [[89, 56], [89, 68], [89, 84], true],
+  'Pike push-ups': [[84, 56], [84, 70], [84, 84], true],
+  'Aú': [[28, 8], [50, -3], [72, 8]],
+  'Superman': [[95, 60], [95, 52], [95, 44]],
+  'Prone arm lifts': [[94, 62], [94, 54], [94, 46]],
+  'Shoulder circles': [[70, 8], [82, 22], [68, 36]],
+  'Hip circles': [[75, 40], [85, 50], [75, 63]],
+};
+Object.entries(MOVES).forEach(([name, [a, c, b, both]]) => { const p = POSES[name]!; p.move = [a, c, b]; p.both = !!both; });
+
 const n = (v: number): string => String(Math.round(v * 10) / 10);
-const line = (a: Pt, b: Pt, w: number, cls: string): string =>
-  `<line x1="${n(a[0])}" y1="${n(a[1])}" x2="${n(b[0])}" y2="${n(b[1])}" stroke-width="${w}" class="${cls}"/>`;
+const pt = (p: Pt): string => n(p[0]) + ' ' + n(p[1]);
+
+/** A limb segment: a rounded shape that is `r1` wide at `a` and `r2` wide at `b`. */
+function capsule(a: Pt, b: Pt, r1: number, r2: number, cls: string): string {
+  const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1, px = -dy / len, py = dx / len;
+  const A1: Pt = [a[0] + px * r1, a[1] + py * r1], A2: Pt = [a[0] - px * r1, a[1] - py * r1];
+  const B1: Pt = [b[0] + px * r2, b[1] + py * r2], B2: Pt = [b[0] - px * r2, b[1] - py * r2];
+  return `<path d="M${pt(A1)}L${pt(B1)}A${r2} ${r2} 0 0 0 ${pt(B2)}L${pt(A2)}A${r1} ${r1} 0 0 0 ${pt(A1)}Z" class="${cls}"/>`;
+}
+const dot = (c: Pt, r: number, cls: string): string => `<circle cx="${n(c[0])}" cy="${n(c[1])}" r="${r}" class="${cls}"/>`;
 
 /** The drawing of an exercise, or '' when the library has no pose for that name. `groups` defaults to the exercise's own. */
 export function figureSvg(name: string, groups?: Group[]): string {
@@ -68,31 +102,54 @@ export function figureSvg(name: string, groups?: Group[]): string {
   const gs = groups ?? ex.groups;
   // the first group is the main one; the others are worked too, and drawn a little lighter
   const cls = (g: Group): string => (gs[0] === g ? 'on' : gs.includes(g) ? 'on2' : '');
-  const limb = (from: Pt, [mid, end]: [Pt, Pt], w1: number, w2: number, g: Group, far: boolean): string =>
-    `<g class="${far ? 'far' : ''}">${line(from, mid, w1, cls(g))}${line(mid, end, w2, cls(g))}</g>`;
-  // the torso carries two strips, front (core) and back, on either side of its axis
-  const [sx, sy] = pose.sh, [hx, hy] = pose.hip, len = Math.hypot(hx - sx, hy - sy) || 1;
+  const { sh, hip, head } = pose, [sx, sy] = sh, [hx, hy] = hip;
+  const upright = Math.abs(hy - sy) > Math.abs(hx - sx);
+
+  // the chest side of the torso: its axis has two normals, `front` says which one
+  const len = Math.hypot(hx - sx, hy - sy) || 1;
   let nx = (hy - sy) / len, ny = -(hx - sx) / len;
   const f = pose.front ?? [1, 0];
   if (nx * f[0] + ny * f[1] < 0) { nx = -nx; ny = -ny; }
-  const strip = (side: number, g: Group): string => {
-    const c = cls(g); if (!c) return '';
-    const o = 2.6 * side, a: Pt = [sx + nx * o + (hx - sx) * 0.12, sy + ny * o + (hy - sy) * 0.12], b: Pt = [hx + nx * o - (hx - sx) * 0.1, hy + ny * o - (hy - sy) * 0.1];
-    return line(a, b, 5, c);
+  const RS = 6.4, RH = 5.2;                               // half-width at the shoulders and at the hips
+  const at = (t: number, side: number): Pt => { const r = (RS + (RH - RS) * t) * side; return [sx + (hx - sx) * t + nx * r, sy + (hy - sy) * t + ny * r]; };
+  /** A band of the torso between two heights, on the front (1) or the back (-1). */
+  const band = (t0: number, t1: number, side: number, c: string): string =>
+    (c ? `<path d="M${pt(at(t0, 0))}L${pt(at(t0, side * 0.86))}L${pt(at(t1, side * 0.86))}L${pt(at(t1, 0))}Z" class="${c} band"/>` : '');
+
+  const arm = ([elbow, hand]: [Pt, Pt], far: boolean): string => {
+    const c = cls('arms');
+    return `<g class="${far ? 'far' : 'near'}">${capsule(sh, elbow, 3.3, 2.6, c)}${capsule(elbow, hand, 2.5, 1.9, c)}${dot(hand, 2.5, c)}</g>`;
   };
-  // push work is arms, shoulders and chest: the top of the torso's front lights up with the arms
-  const armsCls = cls('arms'), t = (k: number): Pt => [sx + nx * 2.6 + (hx - sx) * k, sy + ny * 2.6 + (hy - sy) * k];
-  const chest = armsCls ? line(t(0.08), t(0.4), 5, armsCls) : '';
+  const leg = ([knee, foot]: [Pt, Pt], far: boolean): string => {
+    const c = cls('legs'), dir = head[0] >= hx ? 1 : -1;
+    // a foot flat on the floor under an upright body points the way the body faces
+    const toe: Pt = upright && foot[1] >= 85 ? [foot[0] + 5.5 * dir, foot[1] + 0.6] : foot;
+    return `<g class="${far ? 'far' : 'near'}">${capsule(hip, knee, 5, 3.7, c)}${capsule(knee, foot, 3.5, 2.5, c)}${capsule(foot, toe, 2.6, 2, c)}</g>`;
+  };
+
+  let arrow = '';
+  if (pose.move) {
+    const [a, c, b] = pose.move;
+    const head1 = (tip: Pt, from: Pt): string => {
+      const dx = tip[0] - from[0], dy = tip[1] - from[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
+      const w = (k: number): Pt => [tip[0] - ux * 5 + -uy * 2.6 * k, tip[1] - uy * 5 + ux * 2.6 * k];
+      return `<path d="M${pt(w(1))}L${pt(tip)}L${pt(w(-1))}" class="move"/>`;
+    };
+    arrow = `<path d="M${pt(a)}Q${pt(c)} ${pt(b)}" class="move dash"/>` + head1(b, c) + (pose.both ? head1(a, c) : '');
+  }
   const badge = (g: Group, glyph: string, x: number): string => (gs.includes(g) ? `<text x="${x}" y="13" class="${cls(g)}">${glyph}</text>` : '');
+
   return `<svg class="fig" viewBox="0 0 100 100" role="img" aria-label="${ex.name}">` +
-    `<line x1="4" y1="94" x2="96" y2="94" stroke-width="1.5" class="floor"/>` +
-    (pose.wall ? `<line x1="${pose.wall}" y1="2" x2="${pose.wall}" y2="94" stroke-width="1.5" class="floor"/>` : '') +
-    limb(pose.sh, pose.armB, 6, 5, 'arms', true) + limb(pose.hip, pose.legB, 8.5, 6.5, 'legs', true) +
-    line(pose.sh, pose.hip, 11, '') + strip(1, 'core') + strip(-1, 'back') + chest +
-    `<circle cx="${n(pose.head[0])}" cy="${n(pose.head[1])}" r="6.3"/>` +
-    limb(pose.hip, pose.legA, 8.5, 6.5, 'legs', false) +
-    `<circle cx="${n(hx)}" cy="${n(hy)}" r="6" class="${cls('hips')}"/>` +
-    limb(pose.sh, pose.armA, 6, 5, 'arms', false) +
+    `<line x1="4" y1="94" x2="96" y2="94" class="floor"/>` +
+    (pose.wall ? `<line x1="${pose.wall}" y1="2" x2="${pose.wall}" y2="94" class="floor"/>` : '') +
+    arm(pose.armB, true) + leg(pose.legB, true) +
+    `<g class="near">${capsule(sh, head, 2.6, 2.6, '')}${capsule(sh, hip, RS, RH, '')}</g>` +
+    band(0.06, 0.44, 1, cls('arms')) + band(0.48, 0.94, 1, cls('core')) + band(0.06, 0.94, -1, cls('back')) +
+    `<g class="near">${dot(head, 6.2, '')}</g>` +
+    leg(pose.legA, false) +
+    (cls('hips') ? `<ellipse cx="${n(hx)}" cy="${n(hy)}" rx="5.4" ry="5.4" class="${cls('hips')}"/>` : '') +
+    arm(pose.armA, false) + dot(sh, 3.9, cls('arms')) +
+    arrow +
     badge('cardio', '♥', 84) + badge('mobility', '↻', gs.includes('cardio') ? 70 : 84) +
     '</svg>';
 }
