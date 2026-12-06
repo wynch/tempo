@@ -1,7 +1,7 @@
 {
   "name": "Tempo",
   "short_name": "Tempo",
-  "description": "Recurring task counters, from a circuit step to a year.",
+  "description": "Training, from a circuit step to a whole season: capoeira, fitness and the events ahead.",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",

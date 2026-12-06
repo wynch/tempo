@@ -223,3 +223,19 @@ body{-webkit-touch-callout:none}
 .ruler .tk::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--c)}
 .ruler .tk b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .ruler .tk small{color:var(--mute);font-size:10px;font-variant-numeric:tabular-nums}
+
+/* events: a day that holds one carries a small diamond, in the year as in the week */
+.l3.ev>.heat::after{content:"";position:absolute;right:1.5px;top:1.5px;width:5px;height:5px;max-width:60%;background:var(--ink);transform:rotate(45deg) scale(.8)}
+.chip.time{border-style:solid;border-color:var(--line);color:var(--mute);cursor:default}
+.legend{max-width:calc(100% - 122px);overflow-x:auto;scrollbar-width:none;touch-action:pan-x;gap:4px}
+.legend button{flex:none;padding:2px 6px}
+/* an event listed under Coming up belongs to another day: it is a row of today, never one of its marks */
+.item.away{opacity:var(--co,0)}
+.templates{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.templates button{flex:none;font-size:13px;padding:6px 10px;border-radius:99px;border:1px solid var(--c);color:var(--c)}
+.row2{display:flex;gap:10px}
+.row2>.field{flex:1;min-width:0}
+.l2>.sum{right:auto;left:14px;font-size:11px}
+/* an event's row has two lines: its name, then when and where */
+.item.evt .name{top:9px}
+.item.evt .meas{right:auto;left:46px;top:30px;font-size:12px;max-width:calc(100% - 110px);overflow:hidden;text-overflow:ellipsis}

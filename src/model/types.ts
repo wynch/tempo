@@ -24,6 +24,17 @@ export interface Sequence {
   after?: Step[];
 }
 
+/** A dated occasion: a roda, a workshop, a race. It shows on its days instead of following a plan. */
+export interface EventInfo {
+  day: DayKey;
+  /** Last day, for an occasion that runs over several. */
+  until?: DayKey;
+  /** Minute of the day at which it starts. */
+  minute?: number;
+  place?: string;
+}
+
+/** An activity: anything done, counted, played with the clock, or attended. */
 export interface Counter {
   id: Id;
   name: string;
@@ -36,6 +47,10 @@ export interface Counter {
   optional?: boolean;
   /** Present on counters that are played with the clock. */
   sequence?: Sequence;
+  /** Present on events. */
+  event?: EventInfo;
+  /** Usual length in minutes of a session or an event; ticking it logs that much training time. */
+  minutes?: number;
   /** Word for one unit of a count, e.g. "glass". */
   unit?: string;
   order: number;

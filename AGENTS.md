@@ -1,4 +1,4 @@
-Tempo: recurring task counters seen at every scale of time, from a 40-second circuit step to a year. A static single-page app in TypeScript; data stays in the browser (IndexedDB) and is portable through JSON export and import. This file is the whole working agreement for this folder.
+Tempo: a training app centred on sport, fitness, events and capoeira (the owner's direction since 2026-12-06; it began as a general counter of recurring tasks). Classes, circuits and events are seen at every scale of time, from a 40-second circuit step to a year. A static single-page app in TypeScript; data stays in the browser (IndexedDB) and is portable through JSON export and import. This file is the whole working agreement for this folder.
 
 ## Run, check, build
 
@@ -18,20 +18,21 @@ Node 24 runs the tests straight from `.ts` files, so imports carry the `.ts` ext
 
 | Path | Holds |
 |---|---|
-| `src/model/types.ts` | The records: Counter, Plan, Sequence, Tick, Placement, Settings, and DbData (also the export format) |
+| `src/model/types.ts` | The records: Counter (an activity; `event` makes it a dated one), Plan, Sequence, Tick, Placement, Settings, and DbData (also the export format) |
+| `src/model/templates.ts` | Ready-made activities (capoeira class, roda, movement drill, music practice, strength circuit, workshop…) for the editor and the sample data |
 | `src/model/dates.ts` | Local-date arithmetic, Monday weeks, ISO week numbers |
 | `src/model/derive.ts` | Pure: records → what a day shows (`buildDay`), month totals, colour steps |
 | `src/store/db.ts` | `Db`: all records in memory, changes written through a `Persistence`; `validate`, export, import |
 | `src/store/idb.ts` | IndexedDB persistence |
-| `src/store/seed.ts` | Sample data for a first run: five counters and the year so far |
+| `src/store/seed.ts` | Sample data for a first run: a capoeira and fitness season (five activities, the year so far, four events around today) |
 | `src/engine/tree.ts` | The view tree for one year (year → months → weeks → days → parts of day → items) |
 | `src/engine/layout.ts` | Pure: depth and focus → numbers per node. The motion rules live here. |
 | `src/engine/app.ts` | State, the DOM view, the session clock, input, the menu |
-| `src/ui/editor.ts` | The sheet that lists, creates and edits counters |
+| `src/ui/editor.ts` | The sheet that lists, creates and edits activities |
 | `src/ui/update.ts` | Sees that a newer build is deployed, and switches to it |
 | `src/main.ts` | Opens the database, seeds on first run, registers the service worker, starts the app |
 | `web/` | `index.html`, `styles.css`, the manifest, icons and `sw.js`, copied to `dist/` (the build stamps `sw.js` with a hash) |
-| `test/` | Tests for dates, derivations, the store and the layout |
+| `test/` | Tests for dates, derivations, events, the store and the layout. `fixture.ts` is the data most of them run on (the first sample data: everyday counters) |
 | `study/` | The motion study (plain JS, sample data). Do not grow it. |
 
 ## The model (agreed with the owner, 2026-11-16)
@@ -42,6 +43,8 @@ Node 24 runs the tests straight from `.ts` files, so imports carry the `.ts` ext
 - The log is the source of truth. Streaks, totals, "time since last" and cell colours are derived, never stored.
 - A day is derived once (`DayModel`) and may be shown in two places (a week that straddles two months has a view copy under each).
 - An item's kind comes from its counter: `session` if it has a sequence, `avoid` if its intent is avoid, else `count` or `check`.
+- Words: the code says counter, the page says activity. The page's kinds are Session (code `check`), Circuit (code `session`), Event (a `check` with `event`), Count, and Limit (code `avoid`).
+- An event is an activity with a date instead of a plan (`Counter.event`: day, last day, start minute, place). It is a row on each of its days, in the part of day it starts in, ticked as "went". Recurring things (a weekly roda) are ordinary activities with a rhythm.
 
 ## The interface rules
 
@@ -78,8 +81,11 @@ How some of it works:
 - The tree holds one year. Another year is named in the address (`#2025`) and changing year reloads the page.
 - A structural change (counter, plan, import) rebuilds every day from the records (`refreshAll`); a tick rebuilds only its days (`refreshDays`).
 - The service worker is network-first, so a deploy shows at once and the cache only answers offline.
+- Events on the surface: a day that holds one carries a diamond at every depth (`ev` class, from `DayModel.vals.events`); the year's filter row has one "Events" chip for all of them, and the month total then counts them. Today lists the next three events to come under "Coming up" (`ItemModel.away` = days left; `COMING` in `derive.ts`); such a row is never a mark, and its action goes to the event's day (`gotoDay`).
+- Training time: a tick's `seconds`. A circuit logs its length; a session or event with a length (`Counter.minutes`) logs it when ticked. The month view shows each week's total under its name, an open month shows its total in the tray; both follow the filter.
+- A new activity can start from a template (`src/model/templates.ts`); the "+" and the long press pass the open day, which becomes a new event's date.
 
-Not done: holding a dragged chip over a row to spring it open and drop one level deeper; adding or moving a tick by touching the hour ruler; editing the parts of day (names and boundaries); elastic plans (due some days after the last tick) are in the model but not offered; reordering counters; archiving instead of deleting; reminders (no push server, so nothing can fire while the app is closed). Touch pinch is written but untested on a real phone.
+Not done: logging more about a session (distance, effort, a note) or a different length than planned; grades (cordas) and a movement or song library for capoeira; a countdown or preparation plan tied to an event; going to an event in another year lands on that year's overview, not its day; holding a dragged chip over a row to spring it open and drop one level deeper; adding or moving a tick by touching the hour ruler; editing the parts of day (names and boundaries); elastic plans (due some days after the last tick) are in the model but not offered; reordering counters; archiving instead of deleting; reminders (no push server, so nothing can fire while the app is closed). Touch pinch is written but untested on a real phone.
 
 ## Rules
 

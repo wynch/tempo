@@ -2,7 +2,7 @@
 // layout() decides where everything is; this file writes it to the page and turns gestures into state.
 
 import { atMinute, dayOfYear, daysInMonth, daysInYear, keyOfMs, minutesOfDay, MONTHS, parseKey } from '../model/dates.ts';
-import { buildDay, monthSummary, partAt, periodKeys, step5, type DayModel } from '../model/derive.ts';
+import { buildDay, daysBetween, monthSummary, partAt, periodKeys, step5, type DayModel } from '../model/derive.ts';
 import type { DayKey } from '../model/types.ts';
 import type { Db } from '../store/db.ts';
 import { emptyData } from '../store/db.ts';
@@ -98,7 +98,13 @@ export function start(db: Db): void {
   const stepP = (it: ItemNode, j: number): number => runOf(it)?.p[j] ?? it.model.steps[j]!.p;
 
   /* ---- DOM, built lazily: a node gets its element the first time it is on screen ---- */
-  const filters = (): [string, string, string][] => [['all', 'All', 'var(--ink)'], ...db.counters.map((c): [string, string, string] => [c.id, c.short ?? c.name, 'var(--c-' + c.color + ')'])];
+  // one chip per activity; events share a single chip, or the row would grow with every date
+  const EVENTS = 'events', EVENT_COLOR = 'var(--c-rose)';
+  const filters = (): [string, string, string][] => [
+    ['all', 'All', 'var(--ink)'],
+    ...db.counters.filter(c => !c.event).map((c): [string, string, string] => [c.id, c.short ?? c.name, 'var(--c-' + c.color + ')']),
+    ...(db.counters.some(c => c.event) ? [[EVENTS, '◆ Events', EVENT_COLOR] as [string, string, string]] : []),
+  ];
   function fillLegend(): void {
     const legend = root.legend; if (!legend) return;
     legend.replaceChildren();
@@ -116,15 +122,26 @@ export function start(db: Db): void {
     const latest = new Map<string, DayModel['items'][number]>();
     days.forEach(d => d.model!.items.forEach(it => { if (it.span === span) latest.set(it.counter.id, it); }));
     n.tray.replaceChildren();
+    if (n.lvl === 1) { const t = trained(days); if (t) el('span', 'chip time', n.tray).textContent = t; }   // the month's training time
     latest.forEach(it => {
+      if (it.away || it.counter.event) return;
       const chip = el('span', 'chip' + (it.periodN >= it.target ? ' met' : ''), n.tray!);
       chip.textContent = (it.counter.short ?? it.counter.name) + ' ' + it.periodN + '/' + it.target;
       chip.style.setProperty('--c', 'var(--c-' + it.counter.color + ')');
       chip.dataset.cid = it.counter.id; chip.dataset.span = span;      // a chip can be dragged onto a day to pin the plan there
     });
   }
-  const colorOf = (filter: string): string => (filter === 'all' ? 'var(--good)' : 'var(--c-' + (db.counters.find(c => c.id === filter)?.color ?? 'slate') + ')');
+  const colorOf = (filter: string): string => (filter === 'all' ? 'var(--good)' : filter === EVENTS ? EVENT_COLOR : 'var(--c-' + (db.counters.find(c => c.id === filter)?.color ?? 'slate') + ')');
 
+  /** The time trained over some days, for the current filter: every tick that carries a length. */
+  function trained(days: Cell[]): string {
+    const one = S.filter !== 'all' && S.filter !== EVENTS;
+    let secs = 0;
+    days.forEach(d => db.ticksOn(d.key).forEach(t => { if (!one || t.counterId === S.filter) secs += t.seconds ?? 0; }));
+    return secs >= 60 ? spanText(secs / 60) : '';
+  }
+  /** The total at the end of a row: a month's score in the year, a week's training time in the month. */
+  const sumText = (n: Cell): string => (n.lvl === 2 ? trained(n.kids) : monthText(n));
   function monthText(m: Cell): string {
     const days: DayModel[] = [];
     m.kids.forEach(w => w.kids.forEach(d => { if (!d.out) days.push(d.model!); }));
@@ -134,13 +151,15 @@ export function start(db: Db): void {
     if (!d.el) return;
     d.el.style.setProperty('--sc', String(step5(d.model!.vals[S.filter])));
     d.el.style.setProperty('--hc', colorOf(S.filter));
+    d.el.classList.toggle('ev', d.model!.vals.events != null);       // a day that holds an event carries a mark at every depth
   }
   function setFilter(k: string): void {
     S.filter = k;
     tree.byId.forEach(n => {
       if (!isCell(n)) return;
       n.sig = '';
-      if (n.lvl === 3) paintDay(n); else if (n.lvl === 1 && n.sum) n.sum.textContent = monthText(n);
+      if (n.lvl === 3) paintDay(n); else if (n.sum) n.sum.textContent = sumText(n);
+      if (n.lvl === 1) fillTray(n);
     });
     if (root.legend) [...root.legend.children].forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.key === k));
     dirty = true;
@@ -154,7 +173,7 @@ export function start(db: Db): void {
     if (n.lvl === 3) n.heat = el('div', 'heat', n.el);
     n.lab = el('div', 'lab', n.el, n.label);
     n.body = el('div', 'nbody', n.el);
-    if (n.lvl === 1) n.sum = el('div', 'sum', n.el, monthText(n));
+    if (n.lvl === 1 || n.lvl === 2) n.sum = el('div', 'sum', n.el, sumText(n));
     if (n.lvl === 0) { n.legend = el('div', 'legend', n.el); fillLegend(); }   // the year's title bar carries the counter filter
     if (n.lvl === 1 || n.lvl === 2) { n.tray = el('div', 'tray', n.el); fillTray(n); }
     n.el.dataset.id = n.id;
@@ -163,7 +182,7 @@ export function start(db: Db): void {
   function ensureItem(it: ItemNode): void {
     if (it.el) return;
     const c = it.model.counter;
-    it.el = el('div', 'item' + (it.hasKids ? ' haskids' : '') + (it.model.optional ? ' optional' : ''), it.day.body!);
+    it.el = el('div', 'item' + (it.model.away ? ' away' : '') + (c.event ? ' evt' : '') + (it.hasKids ? ' haskids' : '') + (it.model.optional ? ' optional' : ''), it.day.body!);
     it.el.style.setProperty('--c', 'var(--c-' + c.color + ')');
     el('div', 'card', it.el);
     it.mark = el('div', 'mark', it.el, '<i></i>');
@@ -208,7 +227,15 @@ export function start(db: Db): void {
     let p = 0, meas = '', glyph = '✓', num = '';
     if (m.kind === 'check') {
       p = m.done ? 1 : 0;
-      meas = m.done ? hhmm(minutesOfDay(m.ticks[0]!.at)) : m.missed ? 'skipped' : m.optional ? 'optional' : '';
+      const ev = m.counter.event, len = m.counter.minutes ? spanText(m.counter.minutes) : '';
+      if (m.away) {                                                   // an event to come, listed on today
+        const d = parseKey(ev!.day);
+        meas = (m.away === 1 ? 'tomorrow' : m.away + ' days') + ' · ' + d.getDate() + ' ' + MONTHS[d.getMonth()]![0];
+        glyph = '→';
+      } else if (ev) {
+        const days = ev.until ? 'day ' + (daysBetween(ev.day, m.day) + 1) + ' of ' + (daysBetween(ev.day, ev.until) + 1) : '';
+        meas = m.done ? 'went' : m.missed ? 'missed' : [ev.minute != null ? hhmm(ev.minute) : '', ev.place ?? '', days].filter(Boolean).join(' · ');
+      } else meas = m.done ? hhmm(minutesOfDay(m.ticks[0]!.at)) : m.missed ? 'skipped' : m.optional ? 'optional' : len;
     } else if (m.kind === 'count') {
       p = clamp(m.n / Math.max(1, m.target), 0, 1); meas = m.n + ' / ' + m.target; glyph = '+1';
       if (m.span !== 'day') p = m.n > 0 ? 1 : 0;
@@ -239,7 +266,7 @@ export function start(db: Db): void {
     it.el.classList.toggle('floating', m.span !== 'day' && !m.placed && !m.done);
     if (it.meas!.textContent !== meas) it.meas!.textContent = meas;
     if (it.btn!.textContent !== glyph) it.btn!.textContent = glyph;
-    it.el.dataset.go = m.kind === 'check' ? (m.done ? 'Undo' : 'Done') : m.kind === 'session' ? 'Play' : '+1';   // what a swipe to the right does
+    it.el.dataset.go = m.away ? 'Go' : m.kind === 'check' ? (m.done ? 'Undo' : 'Done') : m.kind === 'session' ? 'Play' : '+1';   // what a swipe to the right does
     it.num!.textContent = num;
     syncKids(it);
   }
@@ -262,6 +289,7 @@ export function start(db: Db): void {
         clearSigs(d);
         const m = d.out ? null : d.parent!.parent!;
         if (m?.sum) m.sum.textContent = monthText(m);
+        const w = d.parent!; if (w.sum) w.sum.textContent = sumText(w);
         fillTray(d.parent!); if (m) fillTray(m);
       });
     });
@@ -270,7 +298,7 @@ export function start(db: Db): void {
   /** Counters or plans changed, or the whole database was replaced: rebuild every day from the records. */
   function refreshAll(): void {
     models.clear(); runs.clear(); running = null;
-    if (!db.counters.some(c => c.id === S.filter)) S.filter = 'all';
+    if (!filters().some(f => f[0] === S.filter)) S.filter = 'all';
     fillLegend();
     [...tree.daysByKey.values()].flat().forEach(d => {
       d.items.forEach(it => { it.el?.remove(); it.el = undefined; it.kids = []; it.shown = undefined; });   // name, colour or kind may have changed
@@ -278,7 +306,7 @@ export function start(db: Db): void {
       syncItems(d, tree.byId);
       paintDay(d);
     });
-    tree.byId.forEach(n => { if (!isCell(n)) return; n.sig = ''; if (n.sum) n.sum.textContent = monthText(n); fillTray(n); });
+    tree.byId.forEach(n => { if (!isCell(n)) return; n.sig = ''; if (n.sum) n.sum.textContent = sumText(n); fillTray(n); });
     setDirect('f3', clamp(S.f3, 0, Math.max(0, focusCell(3).parts.length - 1)));
     setDirect('f4', clamp(S.f4, 0, Math.max(0, (focusPart()?.items.length ?? 1) - 1)));
     showEmpty();
@@ -309,10 +337,10 @@ export function start(db: Db): void {
     lab.style.opacity = lo.toFixed(3);
     if (lo > 0.01) lab.style.transform = 'translate(' + px(lerp(3, 14, s.r)) + ',' + px(lerp(lerp(1, (s.h - 20) / 2, s.r), 10 - 34 * s.tz, s.pa)) + ')';
     place(body, 0, s.by, s.w, s.bh);
-    if (n.lvl === 1) {
+    if (n.sum) {
       const so = s.r * clamp(1 - s.m * 4, 0, 1) * smooth(20, 30, s.h);
       n.sum!.style.opacity = so.toFixed(3);
-      if (so > 0.01) n.sum!.style.transform = 'translateY(' + px((s.h - 16) / 2) + ')';
+      if (so > 0.01) n.sum!.style.transform = 'translateY(' + px((s.h - 16) / 2 + (n.lvl === 2 ? 17 : 0)) + ')';   // a week's total sits under its name
     }
     if (n.tray) {
       n.tray.style.opacity = (smooth(0.6, 1, s.m) * clamp(1 - s.tz * 2.5, 0, 1)).toFixed(3);
@@ -695,8 +723,8 @@ export function start(db: Db): void {
   window.addEventListener('pointerup', pointerEnd);
   window.addEventListener('pointercancel', pointerEnd);
 
-  /* Direct editing. A long press on a row opens its counter; on the open day's background or a part-of-day
-     heading it starts a new counter there. A row of the open day also swipes: right for its own action, left to edit. */
+  /* Direct editing. A long press on a row opens its activity; on the open day's background or a part-of-day
+     heading it starts a new activity there. A row of the open day also swipes: right for its own action, left to edit. */
   const HOLD_MS = 480, SWIPE_AT = 72, SWIPE_MAX = 124;
   let holdT = 0, pressed: HTMLElement | null = null;
   const rowAt = (t: Element | null): ItemNode | undefined => {
@@ -711,7 +739,7 @@ export function start(db: Db): void {
     if (row) { openEditor(host, row.model.counter.id); return; }
     if (!rowsAreLive() || t.closest('[data-act]')) return;
     const n = nodeAt(t);
-    if (n && upTo(n, 3) === focusCell(3)) openEditor(host, null, { part: t.closest<HTMLElement>('.part')?.dataset.part ?? '' });
+    if (n && upTo(n, 3) === focusCell(3)) openEditor(host, null, { part: t.closest<HTMLElement>('.part')?.dataset.part ?? '', day: focusCell(3).key });
   }
 
   /* Refine: drag a floating plan's chip from the tray onto a day to pin it there ("gym 3× this week" → "on Thursday").
@@ -817,13 +845,25 @@ export function start(db: Db): void {
     if (lab && lab.parentNode === n.el && Lc > 0) glide('z', Lc - 1);                      // the title: go back out
   }
 
+  /** Moves to a day of this year: a slide within the month, else a cut to its week and a zoom into the day. */
+  function gotoDay(key: DayKey): void {
+    const d = (tree.daysByKey.get(key) ?? []).find(x => !x.out);
+    if (!d) { gotoYear(Number(key.slice(0, 4))); return; }
+    const wk = d.parent!, mo = wk.parent!, near = Math.round(S.f0) === mo.k;
+    ([['f0', mo.k], ['f1', wk.k], ['f2', d.k]] as [Key, number][]).forEach(([k, v]) => (near ? glide(k, v) : setDirect(k, v)));
+    if (!near) setDirect('z', 2);
+    glide('z', 3);
+  }
+
   /** The item's own button: tick it, add one, or play it. */
   function action(it: ItemNode): void {
     const m = it.model, day = it.day.model!;
+    if (m.away) { gotoDay(m.counter.event!.day); return; }      // an event to come: go to its day
     if (!day.past && !day.today) return;          // nothing can have happened on a day that has not come
     const at = day.today ? Date.now() : atMinute(day.key, 12 * 60);
     if (m.kind === 'check') {
-      if (m.done) m.ticks.forEach(t => db.removeTick(t.id)); else db.addTick({ counterId: m.counter.id, at });
+      const len = m.counter.minutes;       // a session of a known length logs that much training time
+      if (m.done) m.ticks.forEach(t => db.removeTick(t.id)); else db.addTick({ counterId: m.counter.id, at, ...(len ? { seconds: len * 60 } : {}) });
     } else if (m.kind === 'count' || m.kind === 'avoid') {
       db.addTick({ counterId: m.counter.id, at });
     } else {
@@ -838,7 +878,7 @@ export function start(db: Db): void {
     const it = focusItem();
     if (a !== 'menu') menu.classList.remove('open');
     if (a === 'crumb') glide('z', Number(e.dataset.l));
-    else if (a === 'new') openEditor(host, null);
+    else if (a === 'new') openEditor(host, null, { day: focusCell(3).key });
     else if (a === 'filter') setFilter(e.dataset.key!);
     else if (a === 'year') gotoYear(year + Number(e.dataset.d));
     else if (a === 'now') {
@@ -855,7 +895,7 @@ export function start(db: Db): void {
     }
     else if (a === 'counters') openCounters(host);
     else if (a === 'clear') {
-      if (confirm('Remove every counter and everything logged? Export first if you want to keep it.')) void db.replace(emptyData());
+      if (confirm('Remove every activity and everything logged? Export first if you want to keep it.')) void db.replace(emptyData());
     }
     else if (a === 'export') exportData();
     else if (a === 'import') fileInput.click();

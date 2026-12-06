@@ -4,7 +4,7 @@ import { buildDay } from '../src/model/derive.ts';
 import { keyOfMs } from '../src/model/dates.ts';
 import { HEAD, layout, rulerId, TITLE, type LayoutInput } from '../src/engine/layout.ts';
 import { buildYear } from '../src/engine/tree.ts';
-import { seed } from '../src/store/seed.ts';
+import { seed } from './fixture.ts';
 
 const NOW = new Date(2026, 10, 18, 17, 40), data = seed(NOW);
 const byDay = new Map<string, typeof data.ticks>();

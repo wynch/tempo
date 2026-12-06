@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildDay, flatten, monthSummary, partAt, periodKeys, step5, type DeriveInput } from '../src/model/derive.ts';
 import { atMinute, keyOfMs } from '../src/model/dates.ts';
 import type { DbData, Tick } from '../src/model/types.ts';
-import { seed } from '../src/store/seed.ts';
+import { seed } from './fixture.ts';
 
 const NOW = new Date(2026, 10, 18, 17, 40);   // Wednesday 18 November 2026, 17:40
 const data: DbData = seed(NOW);

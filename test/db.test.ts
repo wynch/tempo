@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { atMinute } from '../src/model/dates.ts';
 import { Db, emptyData, MemoryPersistence, validate, type Change } from '../src/store/db.ts';
-import { seed } from '../src/store/seed.ts';
+import { seed } from './fixture.ts';
 
 const NOW = new Date(2026, 10, 18, 17, 40);
 const open = () => Db.open(new MemoryPersistence(), () => seed(NOW));

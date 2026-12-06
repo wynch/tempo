@@ -52,6 +52,8 @@ export interface ItemModel {
   periodN: number;
   /** A floating plan that has been pinned to this day: it then behaves like a plan for the day. */
   placed: boolean;
+  /** For an event listed under "Coming up" on today: how many days until it starts. 0 everywhere else. */
+  away: number;
 }
 export type Span = 'day' | 'week' | 'month';
 
@@ -70,7 +72,8 @@ export interface DayModel {
   items: ItemModel[];
   /** The groups that have at least one item, in order. */
   parts: { pi: number; name: string }[];
-  /** Per counter id: 0..1, or null when the counter does not apply that day. `all` is the day's overall score. */
+  /** Per counter id: 0..1, or null when the counter does not apply that day. `all` is the day's overall score;
+   *  `events` is set on a day that holds an event, past or to come. */
   vals: Record<string, number | null>;
   /** Per counter id: the plain number (units, or 1/0 for done). */
   raw: Record<string, number>;
@@ -91,6 +94,10 @@ export function planOn(plans: Plan[], counterId: Id, key: DayKey, wd: number): P
     p.counterId === counterId && p.from <= key && (!p.until || key <= p.until) &&
     (p.level !== 'day' || !p.weekdays || p.weekdays.includes(wd)));
 }
+
+export const daysBetween = (a: DayKey, b: DayKey): number => Math.round((parseKey(b).getTime() - parseKey(a).getTime()) / 86400000);
+/** How many events still to come are listed on today. */
+export const COMING = 3;
 
 /** A circuit written out step by step. */
 export function flatten(seq: Sequence): StepModel[] {
@@ -127,10 +134,27 @@ export function buildDay(input: DeriveInput, key: DayKey): DayModel {
   const past = key < input.todayKey, today = key === input.todayKey, future = !past && !today;
   const dayTicks = input.ticksOn(key);
   const items: ItemModel[] = [];
+  const nParts = input.settings.parts.length;
+  // today lists the next few events, so a date far off stays in sight
+  const coming = !today ? [] : input.counters.filter(c => c.event && c.archivedAt == null && c.event.day > key)
+    .sort((a, b) => (a.event!.day < b.event!.day ? -1 : 1)).slice(0, COMING).map(c => c.id);
 
   [...input.counters].sort((a, b) => a.order - b.order).forEach(c => {
     if (c.archivedAt != null) return;
     const kind = itemKind(c);
+    if (c.event) {                         // an event has its own days and no plan
+      const ev = c.event, on = ev.day <= key && key <= (ev.until ?? ev.day);
+      const away = coming.includes(c.id) ? daysBetween(key, ev.day) : 0;
+      if (!on && !away) return;
+      const ticks = on ? dayTicks.filter(t => t.counterId === c.id).sort((a, b) => a.at - b.at) : [];
+      const done = ticks.length > 0;
+      items.push({
+        id: c.id + '@' + key, counter: c, kind, day: key, optional: !!c.optional, done, missed: on && past && !done,
+        part: away ? nParts + 3 : ev.minute != null ? partAt(input.settings, ev.minute) : 0,
+        n: ticks.length, target: 1, ticks, steps: [], seconds: 0, span: 'day', periodN: ticks.length, placed: false, away,
+      });
+      return;
+    }
     const plan = planOn(input.plans, c.id, key, wd), span: Span = plan?.level ?? 'day';
     const ticks = dayTicks.filter(t => t.counterId === c.id).sort((a, b) => a.at - b.at);
     // An avoid counter is something you log when it happens: it has no place on a future day.
@@ -148,24 +172,24 @@ export function buildDay(input: DeriveInput, key: DayKey): DayModel {
     const done = kind === 'avoid' ? false : kind === 'count' && span === 'day' ? n >= target : n > 0;
     const units = (list: Tick[]): number => list.filter(t => t.counterId === c.id).reduce((a, t) => a + (kind === 'count' || kind === 'avoid' ? t.amount ?? 1 : 1), 0);
     const periodN = span === 'day' ? n : period.reduce((a, k) => a + units(input.ticksOn(k)), 0);
-    const nParts = input.settings.parts.length;
     const partIndex = floating ? nParts + (span === 'week' ? 1 : 2) : placed ? 0 : plan?.part ? input.settings.parts.findIndex(p => p.id === plan.part) + 1 : 0;
     const st = steps(c, kind, ticks, span === 'day' ? target : 0, done);
     items.push({
       id: c.id + '@' + key, counter: c, kind, day: key, part: Math.max(0, partIndex), optional: !!c.optional,
       done, missed: !floating && past && !done && (kind === 'check' || kind === 'session'), n, target, ticks, steps: st,
-      seconds: kind === 'session' ? st.reduce((a, s) => a + (s.seconds ?? 0), 0) : 0, span, periodN, placed,
+      seconds: kind === 'session' ? st.reduce((a, s) => a + (s.seconds ?? 0), 0) : 0, span, periodN, placed, away: 0,
     });
   });
   items.sort((a, b) => a.part - b.part);
 
-  const names = ['All day', ...input.settings.parts.map(p => p.name), 'This week', 'This month'];
+  const names = ['All day', ...input.settings.parts.map(p => p.name), 'This week', 'This month', 'Coming up'];
   const parts = names.map((name, pi) => ({ pi, name })).filter(p => items.some(it => it.part === p.pi));
 
   const vals: Record<string, number | null> = { all: 0 }, raw: Record<string, number> = {};
   if (!future) {
     let sum = 0, cnt = 0;
     items.forEach(it => {
+      if (it.away) return;                 // listed here, but it belongs to another day
       const ceiling = Math.max(1, it.target);
       const floating = it.span !== 'day' && !it.placed;
       const val = it.span !== 'day' ? (it.n > 0 ? 1 : 0) : it.kind === 'count' ? clamp(it.n / Math.max(1, it.target), 0, 1)
@@ -179,11 +203,17 @@ export function buildDay(input: DeriveInput, key: DayKey): DayModel {
     });
     vals.all = cnt ? sum / cnt : 0;
   }
+  const events = items.filter(it => it.counter.event && !it.away);
+  if (events.length) { vals.events = events.some(it => it.done) || !past ? 1 : 0.3; raw.events = events.length; }
   return { key, past, today, items, parts, vals, raw };
 }
 
 /** The total shown at the end of a month row, for the current filter. */
 export function monthSummary(days: DayModel[], filter: string, counters: Counter[]): string {
+  if (filter === 'events') {             // how many events the month holds, past or to come
+    const ids = new Set(days.flatMap(d => d.items.filter(it => it.counter.event && !it.away).map(it => it.counter.id)));
+    return ids.size ? String(ids.size) : '';
+  }
   const lived = days.filter(d => (d.past || d.today) && d.items.length);   // days with nothing to count say nothing
   if (!lived.length) return '';
   if (filter === 'all') return Math.round(lived.reduce((a, d) => a + (d.vals.all ?? 0), 0) / lived.length * 100) + '%';
