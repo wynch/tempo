@@ -2,6 +2,7 @@
 
 import { clamp, hhmm, spanText } from '../util.ts';
 import { addDays, dayKey, daysInMonth, minutesOfDay, mondayOf, parseKey, weekday } from './dates.ts';
+import { exercise } from './exercises.ts';
 import type { Counter, DayKey, Id, Placement, Plan, Sequence, Settings, Tick } from './types.ts';
 
 /** How an item behaves on screen. */
@@ -15,6 +16,8 @@ export interface StepModel {
   label: string;
   sub?: string;
   right: string;
+  /** How to do it, for a circuit step known to the exercise library. */
+  cue?: string;
   /** Share of the mini strip it takes (seconds for a circuit step, 1 otherwise). */
   weight: number;
   /** Minute of the day, for logged ticks. */
@@ -105,10 +108,10 @@ export function flatten(seq: Sequence): StepModel[] {
   for (let r = 1; r <= seq.rounds; r++) {
     seq.steps.forEach((s, j) => out.push({
       label: s.name, sub: j === 0 && seq.rounds > 1 ? 'round ' + r : undefined, right: s.seconds + ' s',
-      weight: s.seconds, seconds: s.seconds, rest: s.rest, p: 0,
+      weight: s.seconds, seconds: s.seconds, rest: s.rest, p: 0, cue: s.rest ? undefined : exercise(s.name)?.cue,
     }));
   }
-  (seq.after ?? []).forEach(s => out.push({ label: s.name, right: s.seconds + ' s', weight: s.seconds, seconds: s.seconds, rest: s.rest, p: 0 }));
+  (seq.after ?? []).forEach(s => out.push({ label: s.name, right: s.seconds + ' s', weight: s.seconds, seconds: s.seconds, rest: s.rest, p: 0, cue: s.rest ? undefined : exercise(s.name)?.cue }));
   return out;
 }
 

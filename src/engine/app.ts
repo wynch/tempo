@@ -3,11 +3,14 @@
 
 import { atMinute, dayOfYear, daysInMonth, daysInYear, keyOfMs, minutesOfDay, MONTHS, parseKey } from '../model/dates.ts';
 import { buildDay, daysBetween, monthSummary, partAt, periodKeys, step5, type DayModel } from '../model/derive.ts';
+import { focusText } from '../model/exercises.ts';
 import type { DayKey } from '../model/types.ts';
 import type { Db } from '../store/db.ts';
 import { emptyData } from '../store/db.ts';
 import { seed } from '../store/seed.ts';
 import { closeSheet, openCounters, openEditor, sheetOpen, type EditorHost } from '../ui/editor.ts';
+import { figureSvg } from '../model/figure.ts';
+import { openExercises, openPrograms } from '../ui/programs.ts';
 import { applyUpdate, BUILD, updateAvailable, watchForUpdates } from '../ui/update.ts';
 import { clamp, ease, hhmm, lerp, mmss, smooth, spanText } from '../util.ts';
 import { HEAD, layout, P, rulerId, stepId, type Box, type Layout } from './layout.ts';
@@ -216,6 +219,15 @@ export function start(db: Db): void {
       k.el.classList.toggle('tick', !!s.tickId);
       k.label.textContent = s.label;
       if (s.sub) el('small', '', k.label).textContent = s.sub;
+      if (s.cue) el('em', '', k.label).textContent = s.cue;          // shown while the step is the current one
+      // a step known to the exercise library shows its figure while it is the current one
+      const fig = s.cue ? s.label : '';
+      if (k.el.dataset.fig !== fig) {
+        k.el.dataset.fig = fig;
+        k.el.querySelector('.kfig')?.remove();
+        k.el.classList.toggle('hasfig', !!fig);
+        if (fig) el('div', 'kfig', k.el, figureSvg(fig));
+      }
       if (k.right.textContent !== s.right) k.right.textContent = s.right;
     });
     while (it.kids.length > steps.length) it.kids.pop()!.el.remove();
@@ -255,7 +267,7 @@ export function start(db: Db): void {
       } else if (m.done) {
         const took = m.ticks[m.ticks.length - 1]?.seconds ?? m.seconds;
         p = 1; meas = 'Done · ' + Math.round(took / 60) + ' min'; glyph = '↺';
-      } else { p = 0; meas = m.missed ? 'skipped' : Math.round(m.seconds / 60) + ' min'; glyph = '▶'; }
+      } else { p = 0; meas = m.missed ? 'skipped' : [focusText(seq), Math.round(m.seconds / 60) + ' min'].filter(Boolean).join(' · '); glyph = '▶'; }
     }
     // a plan that floats over a week or month is read against its whole period
     if (m.span !== 'day' && !live(run, it)) meas = (m.placed && !m.done ? 'planned · ' : '') + m.periodN + ' / ' + m.target + ' this ' + m.span;
@@ -894,6 +906,8 @@ export function start(db: Db): void {
       return;
     }
     else if (a === 'counters') openCounters(host);
+    else if (a === 'exercises') openExercises(host);
+    else if (a === 'programs') { const wk = focusCell(2); openPrograms(host, () => wk.kids.map(d => d.model!), wk === todayWeek ? 'This week' : 'Week ' + wk.crumb.slice(1)); }
     else if (a === 'clear') {
       if (confirm('Remove every activity and everything logged? Export first if you want to keep it.')) void db.replace(emptyData());
     }

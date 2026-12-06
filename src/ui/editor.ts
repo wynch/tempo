@@ -4,6 +4,7 @@
 
 import { itemKind, type ItemKind } from '../model/derive.ts';
 import { DAY_NAMES, MONTHS, parseKey, weekday } from '../model/dates.ts';
+import { EXERCISES, focusText } from '../model/exercises.ts';
 import { TEMPLATES, type Template } from '../model/templates.ts';
 import type { ColorKey, Counter, DayKey, Id, Plan, Step } from '../model/types.ts';
 import type { Db, PlanSpec } from '../store/db.ts';
@@ -39,7 +40,7 @@ interface Draft {
   rounds: number; steps: Step[]; after: Step[];
 }
 
-const esc = (s: string): string => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+export const esc = (s: string): string => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const per = (r: Rhythm): string => (r === 'week' ? 'week' : r === 'month' ? 'month' : 'day');
 
 /** A rhythm in words, for the list of counters. */
@@ -80,7 +81,7 @@ function draftOf(db: Db, id: Id | null, today: DayKey): Draft {
 
 const stepRows = (list: 'steps' | 'after', steps: Step[]): string => steps.map((s, i) => `
   <div class="steprow">
-    <input data-list="${list}" data-i="${i}" data-f="name" value="${esc(s.name)}" placeholder="Step" aria-label="Step name">
+    <input data-list="${list}" data-i="${i}" data-f="name" value="${esc(s.name)}" placeholder="Step" aria-label="Step name" list="exlist">
     <input data-list="${list}" data-i="${i}" data-f="seconds" type="number" min="1" inputmode="numeric" value="${s.seconds}" aria-label="Seconds">
     <span>s</span>
     <label class="rest"><input data-list="${list}" data-i="${i}" data-f="rest" type="checkbox" ${s.rest ? 'checked' : ''}>rest</label>
@@ -101,6 +102,7 @@ function formHtml(d: Draft, parts: { id: string; name: string }[]): string {
   const dayLevel = !isEvent && (d.rhythm === 'daily' || d.rhythm === 'days');
   const needsTarget = !isEvent && d.rhythm !== 'none' && (d.kind === 'count' || d.kind === 'avoid' || !dayLevel);
   const targetLabel = d.kind === 'avoid' ? 'At most, a ' + per(d.rhythm) : d.kind === 'count' ? 'How many a ' + per(d.rhythm) : 'Times a ' + per(d.rhythm);
+  const focus = d.kind === 'session' ? focusText({ rounds: d.rounds, steps: d.steps, after: d.after }) : '';
   const total = d.rounds * d.steps.reduce((a, s) => a + s.seconds, 0) + d.after.reduce((a, s) => a + s.seconds, 0);
   return `
   <header><h2>${d.id ? 'Edit activity' : 'New activity'}</h2><button data-do="close" aria-label="Close">×</button></header>
@@ -118,9 +120,10 @@ function formHtml(d: Draft, parts: { id: string; name: string }[]): string {
     <div class="field"><span>Steps</span>
       <label class="inline">Repeat <input data-f="rounds" type="number" min="1" inputmode="numeric" value="${d.rounds}"> times</label>
       ${stepRows('steps', d.steps)}
+      <datalist id="exlist">${EXERCISES.map(x => `<option value="${esc(x.name)}">`).join('')}</datalist>
     </div>
     <div class="field"><span>Then, once</span>${stepRows('after', d.after)}
-      <small>Total: ${Math.floor(total / 60)} min ${total % 60} s</small></div>` : ''}
+      <small>Total: ${Math.floor(total / 60)} min ${total % 60} s${focus ? ' · ' + esc(focus) : ''}. Steps named from the library count towards their muscle groups.</small></div>` : ''}
     ${isEvent ? `
     <div class="row2">
       <label class="field"><span>Date</span><input data-f="day" type="date" value="${d.day}"></label>
@@ -153,7 +156,7 @@ export function closeSheet(host: EditorHost): void {
 }
 export const sheetOpen = (host: EditorHost): boolean => host.sheet.classList.contains('open');
 
-function panel(host: EditorHost): HTMLElement {
+export function panel(host: EditorHost): HTMLElement {
   host.sheet.replaceChildren();
   const p = document.createElement('div');
   p.className = 'panel';

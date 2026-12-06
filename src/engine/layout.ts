@@ -15,7 +15,7 @@ import type { Cell, ItemNode, PartNode } from './tree.ts';
 
 /** Tunables, settled in the motion study. */
 export const P = { strip: 48, d0: 0.15, d1: 0.8, split: 0.5, glide: 460, snap: 0.18 };
-export const HEAD = 44, GUT = 78, TITLE = 44, RH = 56, RGAP = 6, PH = 28, PADX = 12, KH = 44, KGAP = 4, KEXP = 116;
+export const HEAD = 44, GUT = 78, TITLE = 44, RH = 56, RGAP = 6, PH = 28, PADX = 12, KH = 44, KGAP = 4, KEXP = 150;
 
 export interface Box {
   x: number; y: number; w: number; h: number;

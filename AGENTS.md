@@ -20,6 +20,9 @@ Node 24 runs the tests straight from `.ts` files, so imports carry the `.ts` ext
 |---|---|
 | `src/model/types.ts` | The records: Counter (an activity; `event` makes it a dated one), Plan, Sequence, Tick, Placement, Settings, and DbData (also the export format) |
 | `src/model/templates.ts` | Ready-made activities (capoeira class, roda, movement drill, music practice, strength circuit, workshop…) for the editor and the sample data |
+| `src/model/exercises.ts` | The exercise library (bodyweight, drawn from capoeira): name, muscle groups, cue; what a circuit trains (`focusOf`, `focusText`) and a week by muscle group (`weekBalance`) |
+| `src/model/figure.ts` | A pose per exercise (joint positions) and `figureSvg`: the drawing, with the working parts coloured |
+| `src/model/programs.ts` | Complete weeks of home workouts built from the library |
 | `src/model/dates.ts` | Local-date arithmetic, Monday weeks, ISO week numbers |
 | `src/model/derive.ts` | Pure: records → what a day shows (`buildDay`), month totals, colour steps |
 | `src/store/db.ts` | `Db`: all records in memory, changes written through a `Persistence`; `validate`, export, import |
@@ -29,6 +32,7 @@ Node 24 runs the tests straight from `.ts` files, so imports carry the `.ts` ext
 | `src/engine/layout.ts` | Pure: depth and focus → numbers per node. The motion rules live here. |
 | `src/engine/app.ts` | State, the DOM view, the session clock, input, the menu |
 | `src/ui/editor.ts` | The sheet that lists, creates and edits activities |
+| `src/ui/programs.ts` | The Programs sheet (the week by muscle group, programs to add) and the Exercises sheet (the drawn library) |
 | `src/ui/update.ts` | Sees that a newer build is deployed, and switches to it |
 | `src/main.ts` | Opens the database, seeds on first run, registers the service worker, starts the app |
 | `web/` | `index.html`, `styles.css`, the manifest, icons and `sw.js`, copied to `dist/` (the build stamps `sw.js` with a hash) |
@@ -84,8 +88,11 @@ How some of it works:
 - Events on the surface: a day that holds one carries a diamond at every depth (`ev` class, from `DayModel.vals.events`); the year's filter row has one "Events" chip for all of them, and the month total then counts them. Today lists the next three events to come under "Coming up" (`ItemModel.away` = days left; `COMING` in `derive.ts`); such a row is never a mark, and its action goes to the event's day (`gotoDay`).
 - Training time: a tick's `seconds`. A circuit logs its length; a session or event with a length (`Counter.minutes`) logs it when ticked. The month view shows each week's total under its name, an open month shows its total in the tray; both follow the filter.
 - A new activity can start from a template (`src/model/templates.ts`); the "+" and the long press pass the open day, which becomes a new event's date.
+- Home workouts: a circuit step is matched to the exercise library by its name (case-insensitive), nothing is stored. A known step has muscle groups, a cue and a drawing; the editor suggests the library's names. A circuit's row says what it mostly trains; the step being played shows its drawing and cue (the expanded step is `KEXP` tall). Seven groups: legs, hips, core, arms (with shoulders and chest), back, cardio, mobility; a step's seconds are shared between its groups.
+- Drawings: a side-view body from eleven joints per pose (`POSES`). The first group of an exercise is drawn in the accent colour, the others lighter; core and back are the two sides of the torso (`front` tells which side the chest is), arms light the chest too, hips are the hip joint, cardio and mobility are a badge. To add an exercise: one entry in `EXERCISES`, one in `POSES`; a test checks every exercise has a pose inside its box.
+- Programs (menu): adding one creates its circuits as ordinary activities on their weekdays from today, skipping names already there. The sheet shows the week in view by muscle group, planned (outline) against played (filled). A test checks each program reaches every group.
 
-Not done: logging more about a session (distance, effort, a note) or a different length than planned; grades (cordas) and a movement or song library for capoeira; a countdown or preparation plan tied to an event; going to an event in another year lands on that year's overview, not its day; holding a dragged chip over a row to spring it open and drop one level deeper; adding or moving a tick by touching the hour ruler; editing the parts of day (names and boundaries); elastic plans (due some days after the last tick) are in the model but not offered; reordering counters; archiving instead of deleting; reminders (no push server, so nothing can fire while the app is closed). Touch pinch is written but untested on a real phone.
+Not done: a program is not a record (no removing it in one go, no progression from week to week, no levels); repetitions or sets instead of seconds; logging more about a session (distance, effort, a note) or a different length than planned; grades (cordas) and a movement or song library for capoeira; a countdown or preparation plan tied to an event; going to an event in another year lands on that year's overview, not its day; holding a dragged chip over a row to spring it open and drop one level deeper; adding or moving a tick by touching the hour ruler; editing the parts of day (names and boundaries); elastic plans (due some days after the last tick) are in the model but not offered; reordering counters; archiving instead of deleting; reminders (no push server, so nothing can fire while the app is closed). Touch pinch is written but untested on a real phone.
 
 ## Rules
 
