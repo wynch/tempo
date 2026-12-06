@@ -38,7 +38,7 @@ Node 24 runs the tests straight from `.ts` files, so imports carry the `.ts` ext
 | `src/ui/update.ts` | Sees that a newer build is deployed, and switches to it |
 | `src/main.ts` | Opens the database, seeds on first run, registers the service worker, starts the app |
 | `web/` | `index.html`, `styles.css`, the manifest, icons and `sw.js`, copied to `dist/` (the build stamps `sw.js` with a hash) |
-| `test/` | Tests for dates, derivations, events, the store and the layout. `fixture.ts` is the data most of them run on (the first sample data: everyday counters) |
+| `test/` | Tests for dates, derivations, events, the store, the layout and the service worker (run against a stand-in for cache storage). `fixture.ts` is the data most of them run on (the first sample data: everyday counters) |
 | `study/` | The motion study (plain JS, sample data). Do not grow it. |
 
 ## The model (agreed with the owner, 2026-11-16)
@@ -121,4 +121,5 @@ Not done: a program is not a record (no removing it in one go); a moved session 
 - Page copy is English, plain words, short sentences.
 - Keep `model/`, `store/db.ts` and `engine/layout.ts` free of the DOM so they stay testable.
 - Run `npm run check` and `npm test` before calling a change done.
+- The published site shares its origin with the owner's other apps on GitHub Pages, so browser storage is shared too. Everything Tempo stores carries its name (the `tempo` database, caches named `tempo-<build>`), and the service worker reads, writes and deletes only its own caches. A test checks it.
 - The repository is public. No personal data in files or commits: the commit identity is a GitHub no-reply address, set in this repository's own git config.
