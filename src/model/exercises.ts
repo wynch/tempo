@@ -3,6 +3,7 @@
 // knows what it trains without storing anything more. Pure data and arithmetic.
 
 import type { DayModel } from './derive.ts';
+import { blocksOf, leveled } from './sequence.ts';
 import type { Sequence } from './types.ts';
 
 export type Group = 'legs' | 'hips' | 'core' | 'arms' | 'back' | 'cardio' | 'mobility';
@@ -37,6 +38,7 @@ export const EXERCISES: Exercise[] = [
   { name: 'Hollow hold', groups: ['core'], cue: 'On your back, lower back pressed down, arms and legs just off the floor.' },
   { name: 'Free flow', groups: ['cardio', 'core'], cue: 'Play alone: ginga, dodge, kick, go to the floor, come back.' },
   // arms and shoulders
+  { name: 'Knee push-ups', groups: ['arms'], cue: 'Knees on the floor, body straight from knees to head, chest to the floor.' },
   { name: 'Push-ups', groups: ['arms'], cue: 'Body in one line, chest to the floor. Knees down if needed.' },
   { name: 'Negativa push-ups', groups: ['arms', 'core'], cue: 'From negativa, lower the chest beside the hand and press up.' },
   { name: 'Pike push-ups', groups: ['arms'], cue: 'Hips high, head between the hands, press back up.' },
@@ -48,6 +50,8 @@ export const EXERCISES: Exercise[] = [
   { name: 'Reverse plank', groups: ['back', 'hips'], cue: 'Hands behind you, feet flat, lift the hips to a table.' },
   { name: 'Superman', groups: ['back'], cue: 'Face down, lift arms and legs together, hold a second, lower.' },
   { name: 'Prone arm lifts', groups: ['back'], cue: 'Face down, arms in a Y, lift them off the floor. Chest stays low.' },
+  // breathing: a slow moment between hard blocks and at the end
+  { name: 'Breathe', groups: [], cue: 'In through the nose as the ring grows, out slowly as it shrinks.' },
   // mobility
   { name: 'Wrist warm-up', groups: ['mobility', 'arms'], cue: 'On all fours, circle over the hands, fingers forward then back.' },
   { name: 'Shoulder circles', groups: ['mobility', 'arms'], cue: 'Big slow circles, both ways.' },
@@ -66,32 +70,41 @@ export const noFocus = (): Focus => ({ legs: 0, hips: 0, core: 0, arms: 0, back:
 /** Seconds a circuit gives to each muscle group. A step's time is shared between its groups; rests and unknown steps count for nothing. */
 export function focusOf(seq: Sequence): Focus {
   const f = noFocus();
-  const add = (name: string, seconds: number, times: number): void => {
-    const ex = exercise(name); if (!ex) return;
-    ex.groups.forEach(g => { f[g] += seconds * times / ex.groups.length; });
-  };
-  seq.steps.forEach(s => { if (!s.rest) add(s.name, s.seconds, seq.rounds); });
-  (seq.after ?? []).forEach(s => { if (!s.rest) add(s.name, s.seconds, 1); });
+  blocksOf(seq).forEach(b => b.steps.forEach(s => {
+    const ex = s.rest ? undefined : exercise(s.name); if (!ex) return;
+    ex.groups.forEach(g => { f[g] += s.seconds * b.rounds / ex.groups.length; });
+  }));
+  return f;
+}
+/** Hard sets a circuit gives each muscle group: one per work step of a strength phase, per round, for every group the step works. */
+export function setsOf(seq: Sequence): Focus {
+  const f = noFocus();
+  blocksOf(seq).forEach(b => { if (b.hard) b.steps.forEach(s => { if (!s.rest && !s.breathe) exercise(s.name)?.groups.forEach(g => { f[g] += b.rounds; }); }); });
   return f;
 }
 /** The one or two groups a circuit mostly trains, in words; '' when none of its steps is known. */
 export function focusText(seq: Sequence): string {
-  const top = GROUPS.map(([g, name]) => ({ name, s: focusOf(seq)[g] })).filter(x => x.s > 0).sort((a, b) => b.s - a.s);
+  // strength phases say what a session is for; a circuit without any is read by time
+  const sets = setsOf(seq), by = GROUPS.some(([g]) => sets[g] > 0) ? sets : focusOf(seq);
+  const top = GROUPS.map(([g, name]) => ({ name, s: by[g] })).filter(x => x.s > 0).sort((a, b) => b.s - a.s);
   if (!top.length) return '';
   return top.slice(0, top[1] && top[1].s >= top[0]!.s * 0.5 ? 2 : 1).map(x => x.name).join(', ');
 }
 
-export interface Balance { planned: Focus; done: Focus }
-/** A week by muscle group: the seconds its circuits plan, and the seconds already played. */
+export interface Balance { planned: Focus; done: Focus; sets: Focus }
+/** The fewest hard sets a week that a muscle group needs to progress (Iversen et al. 2021). */
+export const MIN_SETS = 4;
+/** A week by muscle group: the seconds its circuits plan, the seconds already played, and the hard sets planned. */
 export function weekBalance(days: DayModel[]): Balance {
-  const planned = noFocus(), done = noFocus(), floated = new Set<string>();
+  const planned = noFocus(), done = noFocus(), sets = noFocus(), floated = new Set<string>();
   const add = (to: Focus, f: Focus, times: number): void => { GROUPS.forEach(([g]) => { to[g] += f[g] * times; }); };
   days.forEach(d => d.items.forEach(it => {
-    const seq = it.counter.sequence; if (!seq) return;
-    const f = focusOf(seq);
+    if (!it.counter.sequence) return;
+    const seq = leveled(it.counter.sequence, it.counter.level ?? 0), f = focusOf(seq);
     add(done, f, it.ticks.length);
-    if (it.span === 'day') add(planned, f, 1);
-    else if (!floated.has(it.counter.id)) { floated.add(it.counter.id); add(planned, f, it.target); }   // "twice this week" counts twice, once
+    let times = 1;
+    if (it.span !== 'day') { if (floated.has(it.counter.id)) return; floated.add(it.counter.id); times = it.target; }   // "twice this week" counts twice, once
+    add(planned, f, times); add(sets, setsOf(seq), times);
   }));
-  return { planned, done };
+  return { planned, done, sets };
 }

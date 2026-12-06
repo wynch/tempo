@@ -49,6 +49,4 @@ export const TEMPLATES: Template[] = [
 ];
 
 export const template = (key: string): Template => TEMPLATES.find(t => t.key === key)!;
-/** The length of a circuit, in seconds. */
-export const sequenceSeconds = (s: Sequence): number =>
-  s.rounds * s.steps.reduce((a, x) => a + x.seconds, 0) + (s.after ?? []).reduce((a, x) => a + x.seconds, 0);
+export { sequenceSeconds } from './sequence.ts';

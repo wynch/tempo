@@ -8,7 +8,9 @@ One surface, one gesture. Pinch or scroll to change depth (year, month, week, da
 
 - **Sessions, circuits, events.** Tick a class or a run, play a timed circuit step by step, put a workshop or a batizado on its date. Counts and limits are there too.
 - **Start from a template.** Capoeira class, roda, movement drill, music practice, strength circuit, Tabata, and more.
-- **Home workouts, no equipment.** Two complete weekly programs of capoeira-inspired circuits, one focus a day, and a view of the week by muscle group.
+- **Home workouts, no equipment.** Two complete weekly programs of capoeira-inspired sessions, about 23 minutes each, built on what the training literature supports: fast work first, strength in alternating pairs so the session never stops, a calm end, and enough hard sets a week for every muscle group.
+- **Sessions in phases.** Warm-up, skill, strength, finisher, down; steps are work, rest, or breathing with a visual pacer.
+- **It adapts.** Say a session was too easy or too hard and the next one moves a level: five seconds more, or a harder variation.
 - **A drawn exercise library.** 35 exercises, each with a figure showing the muscles that work and a one-line cue, shown again while you play the step.
 - **Events stay in sight.** A diamond on their day in the year, and the next ones listed on today with the days left.
 - **Training time adds up.** Each week and month shows the hours trained.

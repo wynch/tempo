@@ -16,12 +16,24 @@ export interface Step {
   name: string;
   seconds: number;
   rest?: boolean;
+  /** A slow moment: breathe to the pacer. The name says in what position, if any. */
+  breathe?: boolean;
 }
-/** A played circuit: `rounds` times the steps, then the closing steps once. */
+/** A phase of a circuit: its steps, played `rounds` times. */
+export interface Block {
+  name: string;
+  rounds: number;
+  steps: Step[];
+  /** Strength work: its steps follow the circuit's level, and count as hard sets. */
+  hard?: boolean;
+}
+/** A played circuit. Either a list of phases (`blocks`), or the older shape: `rounds` times the steps, then the
+ *  closing steps once. Read it through `blocksOf` (src/model/sequence.ts), never directly. */
 export interface Sequence {
   rounds: number;
   steps: Step[];
   after?: Step[];
+  blocks?: Block[];
 }
 
 /** A dated occasion: a roda, a workshop, a race. It shows on its days instead of following a plan. */
@@ -47,6 +59,8 @@ export interface Counter {
   optional?: boolean;
   /** Present on counters that are played with the clock. */
   sequence?: Sequence;
+  /** How hard a circuit's strength work is played; 0 is as written. See `leveled`. */
+  level?: number;
   /** Present on events. */
   event?: EventInfo;
   /** Usual length in minutes of a session or an event; ticking it logs that much training time. */

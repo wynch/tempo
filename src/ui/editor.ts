@@ -6,7 +6,8 @@ import { itemKind, type ItemKind } from '../model/derive.ts';
 import { DAY_NAMES, MONTHS, parseKey, weekday } from '../model/dates.ts';
 import { EXERCISES, focusText } from '../model/exercises.ts';
 import { TEMPLATES, type Template } from '../model/templates.ts';
-import type { ColorKey, Counter, DayKey, Id, Plan, Step } from '../model/types.ts';
+import { blocksOf, MAX_LEVEL, MIN_LEVEL, phases, sequenceSeconds } from '../model/sequence.ts';
+import type { Block, ColorKey, Counter, DayKey, Id, Plan, Step } from '../model/types.ts';
 import type { Db, PlanSpec } from '../store/db.ts';
 import { newId } from '../util.ts';
 
@@ -37,7 +38,8 @@ interface Draft {
   /** An event's first day, last day ('' for one day), start time ('' or HH:MM) and place. */
   day: DayKey; until: string; time: string; place: string;
   rhythm: Rhythm; weekdays: number[]; target: number; part: string;
-  rounds: number; steps: Step[]; after: Step[];
+  /** A circuit's phases, and how hard its strength work is played. */
+  blocks: Block[]; level: number;
 }
 
 export const esc = (s: string): string => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -58,13 +60,14 @@ export function rhythmText(c: Counter, plan: Plan | undefined): string {
   return plan.level === 'day' ? days.charAt(0).toUpperCase() + days.slice(1) : n + (n === 1 ? ' time a ' : ' times a ') + unit;
 }
 
+const copyBlocks = (bs: Block[]): Block[] => bs.map(b => ({ ...b, steps: b.steps.map(s => ({ ...s })) }));
 const pad = (n: number): string => String(n).padStart(2, '0');
 function draftOf(db: Db, id: Id | null, today: DayKey): Draft {
   const c = id ? db.counters.find(x => x.id === id) : undefined, plan = c ? db.openPlan(c.id) : undefined;
   const fresh: Draft = { id: null, name: '', color: COLORS[db.counters.length % COLORS.length]!, kind: 'check', unit: '', optional: false,
                          minutes: 0, day: today, until: '', time: '', place: '',
-                         rhythm: 'daily', weekdays: [0, 1, 2, 3, 4], target: 1, part: '', rounds: 3,
-                         steps: [{ name: 'Work', seconds: 40 }, { name: 'Rest', seconds: 20, rest: true }], after: [] };
+                         rhythm: 'daily', weekdays: [0, 1, 2, 3, 4], target: 1, part: '', level: 0,
+                         blocks: [{ name: '', rounds: 3, hard: true, steps: [{ name: 'Work', seconds: 40 }, { name: 'Rest', seconds: 20, rest: true }] }] };
   if (!c) return fresh;
   return {
     ...fresh, id: c.id, name: c.name, color: c.color, kind: c.event ? 'event' : itemKind(c), unit: c.unit ?? '', optional: !!c.optional,
@@ -73,28 +76,38 @@ function draftOf(db: Db, id: Id | null, today: DayKey): Draft {
                     time: c.event.minute != null ? pad(Math.floor(c.event.minute / 60)) + ':' + pad(c.event.minute % 60) : '' } : {}),
     rhythm: !plan ? 'none' : plan.level === 'day' ? (plan.weekdays ? 'days' : 'daily') : plan.level,
     weekdays: plan?.weekdays ?? fresh.weekdays, target: plan?.target ?? 1, part: plan?.part ?? '',
-    rounds: c.sequence?.rounds ?? 3,
-    steps: c.sequence ? c.sequence.steps.map(s => ({ ...s })) : fresh.steps,
-    after: c.sequence?.after?.map(s => ({ ...s })) ?? [],
+    level: c.level ?? 0, blocks: c.sequence ? copyBlocks(blocksOf(c.sequence)) : fresh.blocks,
   };
 }
 
-const stepRows = (list: 'steps' | 'after', steps: Step[]): string => steps.map((s, i) => `
+const stepKind = (s: Step): string => (s.rest ? 'rest' : s.breathe ? 'breathe' : 'work');
+const stepRows = (b: number, steps: Step[]): string => steps.map((s, i) => `
   <div class="steprow">
-    <input data-list="${list}" data-i="${i}" data-f="name" value="${esc(s.name)}" placeholder="Step" aria-label="Step name" list="exlist">
-    <input data-list="${list}" data-i="${i}" data-f="seconds" type="number" min="1" inputmode="numeric" value="${s.seconds}" aria-label="Seconds">
+    <input data-b="${b}" data-i="${i}" data-f="name" value="${esc(s.name)}" placeholder="Step" aria-label="Step name" list="exlist">
+    <input data-b="${b}" data-i="${i}" data-f="seconds" type="number" min="1" inputmode="numeric" value="${s.seconds}" aria-label="Seconds">
     <span>s</span>
-    <label class="rest"><input data-list="${list}" data-i="${i}" data-f="rest" type="checkbox" ${s.rest ? 'checked' : ''}>rest</label>
-    <button data-do="up" data-list="${list}" data-i="${i}" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
-    <button data-do="del" data-list="${list}" data-i="${i}" aria-label="Remove">×</button>
-  </div>`).join('') + `<button class="add" data-do="add" data-list="${list}">+ Add a step</button>`;
+    <select data-b="${b}" data-i="${i}" data-f="kind" aria-label="Kind of step">${['work', 'rest', 'breathe'].map(k =>
+      `<option ${k === stepKind(s) ? 'selected' : ''}>${k}</option>`).join('')}</select>
+    <button data-do="up" data-b="${b}" data-i="${i}" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
+    <button data-do="del" data-b="${b}" data-i="${i}" aria-label="Remove">×</button>
+  </div>`).join('') + `<button class="add" data-do="add" data-b="${b}">+ Add a step</button>`;
+const blockHtml = (b: Block, i: number, n: number): string => `
+  <div class="block">
+    <div class="bhead">
+      <input data-b="${i}" data-f="bname" value="${esc(b.name)}" placeholder="Phase: warm-up, strength…" aria-label="Phase name">
+      <label class="inline">× <input data-b="${i}" data-f="rounds" type="number" min="1" inputmode="numeric" value="${b.rounds}" aria-label="Rounds"></label>
+      ${n > 1 ? `<button data-do="delblock" data-b="${i}" aria-label="Remove phase">×</button>` : ''}
+    </div>
+    ${stepRows(i, b.steps)}
+    <label class="check"><input data-b="${i}" data-f="hard" type="checkbox" ${b.hard ? 'checked' : ''}>Strength work: follows the level</label>
+  </div>`;
 
 /** Fills a draft from a template, keeping its identity and, for an event, its date. */
 function applyTemplate(d: Draft, t: Template): void {
   d.name = t.name; d.color = t.color; d.kind = t.kind === 'circuit' ? 'session' : t.kind === 'event' ? 'event' : 'check';
   d.minutes = t.minutes ?? 0; d.optional = !!t.optional;
   d.rhythm = t.rhythm; d.weekdays = t.weekdays ?? d.weekdays; d.target = t.target ?? 1; d.part = t.part ?? '';
-  if (t.sequence) { d.rounds = t.sequence.rounds; d.steps = t.sequence.steps.map(s => ({ ...s })); d.after = (t.sequence.after ?? []).map(s => ({ ...s })); }
+  if (t.sequence) d.blocks = copyBlocks(blocksOf(t.sequence));
 }
 
 function formHtml(d: Draft, parts: { id: string; name: string }[]): string {
@@ -102,8 +115,8 @@ function formHtml(d: Draft, parts: { id: string; name: string }[]): string {
   const dayLevel = !isEvent && (d.rhythm === 'daily' || d.rhythm === 'days');
   const needsTarget = !isEvent && d.rhythm !== 'none' && (d.kind === 'count' || d.kind === 'avoid' || !dayLevel);
   const targetLabel = d.kind === 'avoid' ? 'At most, a ' + per(d.rhythm) : d.kind === 'count' ? 'How many a ' + per(d.rhythm) : 'Times a ' + per(d.rhythm);
-  const focus = d.kind === 'session' ? focusText({ rounds: d.rounds, steps: d.steps, after: d.after }) : '';
-  const total = d.rounds * d.steps.reduce((a, s) => a + s.seconds, 0) + d.after.reduce((a, s) => a + s.seconds, 0);
+  const focus = d.kind === 'session' ? focusText(phases(d.blocks)) : '';
+  const total = sequenceSeconds(phases(d.blocks));
   return `
   <header><h2>${d.id ? 'Edit activity' : 'New activity'}</h2><button data-do="close" aria-label="Close">×</button></header>
   <div class="fields">
@@ -117,13 +130,13 @@ function formHtml(d: Draft, parts: { id: string; name: string }[]): string {
       <small>${KINDS.find(k => k[0] === d.kind)![2]}</small></div>
     ${d.kind === 'count' ? `<label class="field"><span>Unit</span><input data-f="unit" value="${esc(d.unit)}" placeholder="glass, page, km…" autocomplete="off"></label>` : ''}
     ${d.kind === 'session' ? `
-    <div class="field"><span>Steps</span>
-      <label class="inline">Repeat <input data-f="rounds" type="number" min="1" inputmode="numeric" value="${d.rounds}"> times</label>
-      ${stepRows('steps', d.steps)}
+    <div class="field"><span>Phases</span>
+      ${d.blocks.map((b, i) => blockHtml(b, i, d.blocks.length)).join('')}
+      <button class="add" data-do="addblock">+ Add a phase</button>
       <datalist id="exlist">${EXERCISES.map(x => `<option value="${esc(x.name)}">`).join('')}</datalist>
-    </div>
-    <div class="field"><span>Then, once</span>${stepRows('after', d.after)}
-      <small>Total: ${Math.floor(total / 60)} min ${total % 60} s${focus ? ' · ' + esc(focus) : ''}. Steps named from the library count towards their muscle groups.</small></div>` : ''}
+      <small>Total: ${Math.floor(total / 60)} min ${total % 60} s${focus ? ' · ' + esc(focus) : ''}. Steps named from the library count towards their muscle groups.</small></div>
+    <label class="field"><span>Level</span><input data-f="level" type="number" min="${MIN_LEVEL}" max="${MAX_LEVEL}" inputmode="numeric" value="${d.level}">
+      <small>0 plays it as written. Each level up adds 5 seconds to the strength work; every third switches to a harder variation. It also moves when you say a session was too easy or too hard.</small></label>` : ''}
     ${isEvent ? `
     <div class="row2">
       <label class="field"><span>Date</span><input data-f="day" type="date" value="${d.day}"></label>
@@ -189,7 +202,8 @@ export function openCounters(host: EditorHost): void {
 export function openEditor(host: EditorHost, id: Id | null, preset: { part?: string; day?: DayKey } = {}, fromList = false): void {
   const p = panel(host), db = host.db, d = { ...draftOf(db, id, host.todayKey), ...(id ? {} : preset) };
   const draw = (): void => { p.innerHTML = formHtml(d, db.settings.parts); };
-  const listOf = (e: HTMLElement): Step[] => (e.dataset.list === 'after' ? d.after : d.steps);
+  const blockOf = (e: HTMLElement): Block => d.blocks[Number(e.dataset.b)]!;
+  const listOf = (e: HTMLElement): Step[] => blockOf(e).steps;
   draw();
   if (!id) p.querySelector<HTMLInputElement>('[data-f="name"]')?.focus();
 
@@ -197,9 +211,13 @@ export function openEditor(host: EditorHost, id: Id | null, preset: { part?: str
   p.oninput = e => {
     const t = e.target as HTMLInputElement | HTMLSelectElement, f = t.dataset.f; if (!f) return;
     const num = (): number => Math.max(1, Math.round(Number(t.value)) || 1);
-    if (t.dataset.list) {
+    if (t.dataset.b != null && t.dataset.i != null) {
       const s = listOf(t)[Number(t.dataset.i)]!;
-      if (f === 'name') s.name = t.value; else if (f === 'seconds') s.seconds = num(); else s.rest = (t as HTMLInputElement).checked || undefined;
+      if (f === 'name') s.name = t.value; else if (f === 'seconds') s.seconds = num();
+      else { s.rest = t.value === 'rest' || undefined; s.breathe = t.value === 'breathe' || undefined; }
+    } else if (t.dataset.b != null) {
+      const b = blockOf(t);
+      if (f === 'bname') b.name = t.value; else if (f === 'rounds') b.rounds = num(); else b.hard = (t as HTMLInputElement).checked || undefined;
     } else if (f === 'name') d.name = t.value;
     else if (f === 'unit') d.unit = t.value;
     else if (f === 'minutes') d.minutes = Math.max(0, Math.round(Number(t.value)) || 0);
@@ -207,7 +225,7 @@ export function openEditor(host: EditorHost, id: Id | null, preset: { part?: str
     else if (f === 'until') d.until = t.value;
     else if (f === 'time') d.time = t.value;
     else if (f === 'place') d.place = t.value;
-    else if (f === 'rounds') d.rounds = num();
+    else if (f === 'level') d.level = Math.min(MAX_LEVEL, Math.max(MIN_LEVEL, Math.round(Number(t.value)) || 0));
     else if (f === 'target') d.target = num();
     else if (f === 'part') d.part = t.value;
     else if (f === 'optional') d.optional = (t as HTMLInputElement).checked;
@@ -222,6 +240,8 @@ export function openEditor(host: EditorHost, id: Id | null, preset: { part?: str
     else if (act === 'kind') { d.kind = b.dataset.v as Kind; if (d.kind === 'avoid' && d.rhythm === 'days') d.rhythm = 'daily'; }
     else if (act === 'wd') { const v = Number(b.dataset.v); d.weekdays = d.weekdays.includes(v) ? d.weekdays.filter(x => x !== v) : [...d.weekdays, v].sort(); }
     else if (act === 'add') listOf(b).push({ name: '', seconds: 30 });
+    else if (act === 'addblock') d.blocks.push({ name: '', rounds: 1, steps: [{ name: '', seconds: 30 }] });
+    else if (act === 'delblock') d.blocks.splice(Number(b.dataset.b), 1);
     else if (act === 'del') listOf(b).splice(i, 1);
     else if (act === 'up') { const l = listOf(b); [l[i - 1], l[i]] = [l[i]!, l[i - 1]!]; }
     else if (act === 'delete') {
@@ -237,15 +257,15 @@ function save(host: EditorHost, d: Draft): string | null {
   const db = host.db, name = d.name.trim();
   if (!name) return 'Give it a name.';
   if (d.kind === 'session') {
-    if (!d.steps.length) return 'A circuit needs at least one step.';
-    if ([...d.steps, ...d.after].some(s => !s.name.trim())) return 'Every step needs a name.';
+    if (d.blocks.some(b => !b.steps.length)) return 'Every phase needs at least one step.';
+    if (d.blocks.some(b => b.steps.some(s => !s.name.trim()))) return 'Every step needs a name.';
   }
   const isEvent = d.kind === 'event';
   if (!isEvent && d.rhythm === 'days' && !d.weekdays.length) return 'Pick at least one day.';
   if (isEvent && d.until && d.until < d.day) return 'The last day is before the first.';
   const [hh, mm] = d.time.split(':').map(Number);
   const old = d.id ? db.counters.find(c => c.id === d.id) : undefined;
-  const clean = (l: Step[]): Step[] => l.map(s => ({ name: s.name.trim(), seconds: s.seconds, ...(s.rest ? { rest: true } : {}) }));
+  const clean = (l: Step[]): Step[] => l.map(s => ({ name: s.name.trim(), seconds: s.seconds, ...(s.rest ? { rest: true } : {}), ...(s.breathe ? { breathe: true } : {}) }));
   const c: Counter = {
     id: old?.id ?? newId('c'), order: old?.order ?? db.counters.reduce((a, x) => Math.max(a, x.order), -1) + 1, createdAt: old?.createdAt ?? Date.now(),
     name, color: d.color, measure: d.kind === 'count' || d.kind === 'avoid' ? 'count' : 'check', intent: d.kind === 'avoid' ? 'avoid' : 'do',
@@ -255,7 +275,8 @@ function save(host: EditorHost, d: Draft): string | null {
     ...(isEvent ? { event: { day: d.day, ...(d.until && d.until > d.day ? { until: d.until } : {}),
                              ...(d.time ? { minute: hh! * 60 + (mm ?? 0) } : {}), ...(d.place.trim() ? { place: d.place.trim() } : {}) } } : {}),
     ...(d.kind === 'count' && d.unit.trim() ? { unit: d.unit.trim() } : {}),
-    ...(d.kind === 'session' ? { sequence: { rounds: d.rounds, steps: clean(d.steps), ...(d.after.length ? { after: clean(d.after) } : {}) } } : {}),
+    ...(d.kind === 'session' ? { sequence: phases(d.blocks.map(b => ({ name: b.name.trim(), rounds: b.rounds, steps: clean(b.steps), ...(b.hard ? { hard: true } : {}) }))) } : {}),
+    ...(d.kind === 'session' && d.level ? { level: d.level } : {}),
   };
   const dayLevel = d.rhythm === 'daily' || d.rhythm === 'days';
   const spec: PlanSpec | null = isEvent || d.rhythm === 'none' ? null : {

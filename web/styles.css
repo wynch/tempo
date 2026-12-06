@@ -255,7 +255,7 @@ body{-webkit-touch-callout:none}
 .program{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:var(--card);margin-bottom:10px}
 .program h3{font-size:16px;font-weight:650}
 .program p{color:var(--mute);font-size:13px;line-height:1.4}
-.program .wk{display:grid;grid-template-columns:14px 34px 1fr;column-gap:8px;align-items:center;font-size:14px}
+.program .wk{display:grid;grid-template-columns:14px 46px 1fr;column-gap:8px;align-items:center;font-size:14px}
 .program .wk i{width:12px;height:12px;border-radius:4px;background:var(--c)}
 .program .wk em{font-style:normal;color:var(--mute);font-size:12px}
 .program .wk small{grid-column:3;color:var(--mute);font-size:12px}
@@ -283,3 +283,24 @@ body{-webkit-touch-callout:none}
 .kid .kfig{position:absolute;left:10px;top:12px;width:92px;height:92px;opacity:calc(var(--cur,0)*var(--co,0));pointer-events:none}
 .kid.hasfig .kl{left:calc(14px + 96px*var(--cur))}
 .kid.hasfig .kl em{max-width:calc(100vw - 170px)}
+
+/* a breathing step: a ring around the figure grows for 4 seconds and shrinks for 6 */
+.kid.breathe .kfig::after{content:"";position:absolute;inset:2px;border-radius:50%;border:2px solid var(--now);animation:breath 10s ease-in-out infinite}
+@keyframes breath{0%,100%{transform:scale(.6);opacity:.35}40%{transform:scale(1.08);opacity:1}}
+.kid.breathe{--c:var(--mute)}
+/* after a session: one question that moves the level */
+#rate{position:absolute;left:12px;right:12px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:7;display:none;align-items:center;gap:8px;
+  padding:10px 12px;border-radius:16px;background:var(--card);border:1px solid var(--line);box-shadow:0 8px 30px rgba(0,0,0,.25)}
+#rate.on{display:flex}
+#rate span{margin-right:auto;font-weight:600}
+#rate button{padding:8px 10px;border-radius:10px;border:1px solid var(--line);font-size:14px}
+/* the editor's phases */
+.block{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:12px;border:1px solid var(--line)}
+.bhead{display:flex;gap:8px;align-items:center}
+.bhead>input{flex:1;min-width:0;font-weight:600}
+.panel .bhead input[type=number]{width:56px}
+.steprow select{padding:6px 4px;font-size:13px}
+.balance em{font-style:normal} .balance em.low{color:var(--now)}
+.steprow input[data-f=name]{flex:1;min-width:0}
+.panel .steprow input[type=number]{width:54px;flex:none}
+.steprow select{width:82px;flex:none}

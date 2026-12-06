@@ -3,7 +3,8 @@
 
 import { atMinute, dayOfYear, daysInMonth, daysInYear, keyOfMs, minutesOfDay, MONTHS, parseKey } from '../model/dates.ts';
 import { buildDay, daysBetween, monthSummary, partAt, periodKeys, step5, type DayModel } from '../model/derive.ts';
-import { focusText } from '../model/exercises.ts';
+import { exercise, focusText } from '../model/exercises.ts';
+import { blocksOf, MAX_LEVEL, MIN_LEVEL } from '../model/sequence.ts';
 import type { DayKey } from '../model/types.ts';
 import type { Db } from '../store/db.ts';
 import { emptyData } from '../store/db.ts';
@@ -221,7 +222,8 @@ export function start(db: Db): void {
       if (s.sub) el('small', '', k.label).textContent = s.sub;
       if (s.cue) el('em', '', k.label).textContent = s.cue;          // shown while the step is the current one
       // a step known to the exercise library shows its figure while it is the current one
-      const fig = s.cue ? s.label : '';
+      const fig = s.breathe ? (exercise(s.label) ? s.label : 'Breathe') : s.cue ? s.label : '';
+      k.el.classList.toggle('breathe', !!s.breathe);          // a ring around the figure paces the breath
       if (k.el.dataset.fig !== fig) {
         k.el.dataset.fig = fig;
         k.el.querySelector('.kfig')?.remove();
@@ -256,18 +258,18 @@ export function start(db: Db): void {
       p = m.n ? 1 : 0; num = m.n ? String(m.n) : ''; glyph = '+1';
       meas = !last ? 'none' : m.n + (it.day.model!.today ? ' · ' + spanText((nowMs - last.at) / 60000) + ' since last' : ' that day');
     } else {
-      const steps = m.steps, seq = m.counter.sequence!;
+      const steps = m.steps, seq = m.counter.sequence!, level = m.counter.level ?? 0;
       if (live(run, it)) {
         let left = steps[run.idx]!.seconds! - run.t;
         for (let j = run.idx + 1; j < steps.length; j++) left += steps[j]!.seconds!;
         p = run.prog = 1 - left / m.seconds;
-        const inRounds = run.idx < seq.rounds * seq.steps.length;
-        meas = (inRounds ? 'Round ' + (Math.floor(run.idx / seq.steps.length) + 1) + '/' + seq.rounds : steps[run.idx]!.label) + ' · ' + mmss(left);
+        const st = steps[run.idx]!, many = (st.rounds ?? 1) > 1;      // where we are: the phase, and the round when it has several
+        meas = (st.block ?? (many ? 'Round' : st.label)) + (many ? ' ' + st.round + '/' + st.rounds : '') + ' · ' + mmss(left);
         glyph = run.playing ? '❚❚' : '▶';
       } else if (m.done) {
         const took = m.ticks[m.ticks.length - 1]?.seconds ?? m.seconds;
         p = 1; meas = 'Done · ' + Math.round(took / 60) + ' min'; glyph = '↺';
-      } else { p = 0; meas = m.missed ? 'skipped' : [focusText(seq), Math.round(m.seconds / 60) + ' min'].filter(Boolean).join(' · '); glyph = '▶'; }
+      } else { p = 0; meas = m.missed ? 'skipped' : [focusText(seq), Math.round(m.seconds / 60) + ' min', level ? 'L' + (level > 0 ? '+' : '') + level : ''].filter(Boolean).join(' · '); glyph = '▶'; }
     }
     // a plan that floats over a week or month is read against its whole period
     if (m.span !== 'day' && !live(run, it)) meas = (m.placed && !m.done ? 'planned · ' : '') + m.periodN + ' / ' + m.target + ' this ' + m.span;
@@ -566,6 +568,7 @@ export function start(db: Db): void {
       const day = it.day.model!;
       // the session goes into the log: now if it is today's, else at midday of the day it was played for
       db.addTick({ counterId: it.model.counter.id, at: day.today ? Date.now() : atMinute(day.key, 12 * 60), seconds: it.model.seconds });
+      askRate(it.model.counter.id);
       if (S.z > DEEP - 0.5 && focusItem() === it) setTimeout(() => glide('z', 3, P.glide * 1.3), 500);   // fold back into the day
       return;
     }
@@ -573,6 +576,23 @@ export function start(db: Db): void {
     const count = it.kids[r.idx]?.count, txt = mmss(steps[r.idx]!.seconds! - r.t);
     if (count && count.textContent !== txt) count.textContent = txt;
     sync(it);
+  }
+
+  /* After a circuit with strength work, one question moves its level: the next session is a little harder or easier. */
+  const rateEl = byIdEl('rate');
+  let rating: string | null = null, rateT = 0;
+  function askRate(counterId: string): void {
+    const c = db.counters.find(x => x.id === counterId);
+    if (!c?.sequence || !blocksOf(c.sequence).some(b => b.hard)) return;
+    rating = counterId; rateEl.classList.add('on');
+    clearTimeout(rateT); rateT = window.setTimeout(() => rateEl.classList.remove('on'), 45000);
+  }
+  function rate(d: number): void {
+    const c = db.counters.find(x => x.id === rating);
+    rateEl.classList.remove('on'); rating = null;
+    if (!c || !d) return;
+    const level = clamp((c.level ?? 0) + d, MIN_LEVEL, MAX_LEVEL);
+    if (level !== (c.level ?? 0)) db.saveCounter({ ...c, level });
   }
 
   /* ---- frame loop ---- */
@@ -907,6 +927,7 @@ export function start(db: Db): void {
     }
     else if (a === 'counters') openCounters(host);
     else if (a === 'exercises') openExercises(host);
+    else if (a === 'rate') rate(Number(e.dataset.v));
     else if (a === 'programs') { const wk = focusCell(2); openPrograms(host, () => wk.kids.map(d => d.model!), wk === todayWeek ? 'This week' : 'Week ' + wk.crumb.slice(1)); }
     else if (a === 'clear') {
       if (confirm('Remove every activity and everything logged? Export first if you want to keep it.')) void db.replace(emptyData());

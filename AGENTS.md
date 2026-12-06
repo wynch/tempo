@@ -22,7 +22,8 @@ Node 24 runs the tests straight from `.ts` files, so imports carry the `.ts` ext
 | `src/model/templates.ts` | Ready-made activities (capoeira class, roda, movement drill, music practice, strength circuit, workshop…) for the editor and the sample data |
 | `src/model/exercises.ts` | The exercise library (bodyweight, drawn from capoeira): name, muscle groups, cue; what a circuit trains (`focusOf`, `focusText`) and a week by muscle group (`weekBalance`) |
 | `src/model/figure.ts` | A pose per exercise (joint positions) and `figureSvg`: the drawing, with the working parts coloured |
-| `src/model/programs.ts` | Complete weeks of home workouts built from the library |
+| `src/model/sequence.ts` | A circuit as phases (`blocksOf` reads the old and new shapes), its length, and `leveled`: the circuit as played at a level |
+| `src/model/programs.ts` | Complete weeks of home workouts built from the library, on the rules under "Session design" |
 | `src/model/dates.ts` | Local-date arithmetic, Monday weeks, ISO week numbers |
 | `src/model/derive.ts` | Pure: records → what a day shows (`buildDay`), month totals, colour steps |
 | `src/store/db.ts` | `Db`: all records in memory, changes written through a `Persistence`; `validate`, export, import |
@@ -62,6 +63,17 @@ Node 24 runs the tests straight from `.ts` files, so imports carry the `.ts` ext
 - Weeks are cut at month ends only in the month view; an opened week always has seven days.
 - Plain 2D only.
 
+## Session design (literature checked 2026-12-06, from abstracts and summaries, not full papers)
+
+The programs and their tests follow these; change them only with a better source.
+
+- Fast, skilful work first, strength next: what comes early gains most strength (Nunes et al. 2021).
+- Density comes from alternating muscle groups, not from resting everything: supersets roughly halve session time at equal volume (Iversen et al. 2021). A muscle needs about 60 to 90 seconds before it works again; more brings no measurable gain in muscle growth (Singer et al. 2024).
+- Over a week, hard sets per muscle group are what count (at least four), not how many days it is trained (frequency meta-analyses after 2016 find no effect at equal volume).
+- Effort close to the limit, not to failure (Refalo et al. 2023). Progress one variable at a time. No scheduled light week: the one trial found none helped (Coleman et al. 2024).
+- Static holds of 60 seconds or more just before fast work cost a few percent of output (Behm et al. 2016), so warm-ups are dynamic and holds stay short or come last. Range of motion follows frequency: at least five days and five minutes a week (Thomas et al. 2018).
+- Cool-downs do little for recovery (Van Hooren and Peake 2018): the end is two minutes, kept for calm. Slow breathing rests on small studies only: it is used for pacing and calm, and not presented as faster recovery.
+
 ## Decisions
 
 - Sync between devices is out for now (owner's decision, 2026-11-17): the target is portability, through export and import of the whole database. Keep `Persistence` as the seam a sync layer could sit behind.
@@ -91,8 +103,11 @@ How some of it works:
 - Home workouts: a circuit step is matched to the exercise library by its name (case-insensitive), nothing is stored. A known step has muscle groups, a cue and a drawing; the editor suggests the library's names. A circuit's row says what it mostly trains; the step being played shows its drawing and cue (the expanded step is `KEXP` tall). Seven groups: legs, hips, core, arms (with shoulders and chest), back, cardio, mobility; a step's seconds are shared between its groups.
 - Drawings: a side-view body from eleven joints per pose (`POSES`), drawn with tapering limbs, feet and hands; the torso has three regions (chest, belly, back). An exercise with a clear direction has an arrow (`MOVES`, three points of a curve; `true` for there and back). The first group of an exercise is drawn in the accent colour, the others lighter; core and back are the two sides of the torso (`front` tells which side the chest is), arms light the chest too, hips are the hip joint, cardio and mobility are a badge. To add an exercise: one entry in `EXERCISES`, one in `POSES`; a test checks every exercise has a pose inside its box.
 - Programs (menu): adding one creates its circuits as ordinary activities on their weekdays from today, skipping names already there. The sheet shows the week in view by muscle group, planned (outline) against played (filled). A test checks each program reaches every group.
+- Phases: a circuit is a list of blocks (`Sequence.blocks`: name, rounds, steps, `hard` for strength work); older circuits (`rounds`, `steps`, `after`) still load and are read through `blocksOf`. A step is work, rest or breathe. A breathe step shows a ring around its figure that grows for 4 seconds and shrinks for 6 (CSS only).
+- Level: `Counter.level` (−3 to 9) changes only the work steps of `hard` blocks, through `leveled`: +5 seconds a level, and every third level the harder variation from `LADDERS` at the base time; a level down takes the easier variation, or 5 seconds off. After a circuit with strength work ends, a bar asks "Too easy / Right / Too hard" and moves the level by one. The stored circuit never changes; the day is derived from the leveled one.
+- The Programs sheet also shows the hard sets planned per muscle group over the week (`setsOf`, `MIN_SETS`), in the accent colour when under four.
 
-Not done: a program is not a record (no removing it in one go, no progression from week to week, no levels); repetitions or sets instead of seconds; logging more about a session (distance, effort, a note) or a different length than planned; grades (cordas) and a movement or song library for capoeira; a countdown or preparation plan tied to an event; going to an event in another year lands on that year's overview, not its day; holding a dragged chip over a row to spring it open and drop one level deeper; adding or moving a tick by touching the hour ruler; editing the parts of day (names and boundaries); elastic plans (due some days after the last tick) are in the model but not offered; reordering counters; archiving instead of deleting; reminders (no push server, so nothing can fire while the app is closed). Touch pinch is written but untested on a real phone.
+Not done: a program is not a record (no removing it in one go, no removing it in one go); the answer to "how was it" is not kept in the log; repetitions or sets instead of seconds; logging more about a session (distance, effort, a note) or a different length than planned; grades (cordas) and a movement or song library for capoeira; a countdown or preparation plan tied to an event; going to an event in another year lands on that year's overview, not its day; holding a dragged chip over a row to spring it open and drop one level deeper; adding or moving a tick by touching the hour ruler; editing the parts of day (names and boundaries); elastic plans (due some days after the last tick) are in the model but not offered; reordering counters; archiving instead of deleting; reminders (no push server, so nothing can fire while the app is closed). Touch pinch is written but untested on a real phone.
 
 ## Rules
 

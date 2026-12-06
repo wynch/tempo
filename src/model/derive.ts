@@ -3,6 +3,7 @@
 import { clamp, hhmm, spanText } from '../util.ts';
 import { addDays, dayKey, daysInMonth, minutesOfDay, mondayOf, parseKey, weekday } from './dates.ts';
 import { exercise } from './exercises.ts';
+import { blocksOf, leveled } from './sequence.ts';
 import type { Counter, DayKey, Id, Placement, Plan, Sequence, Settings, Tick } from './types.ts';
 
 /** How an item behaves on screen. */
@@ -26,6 +27,9 @@ export interface StepModel {
   rest?: boolean;
   /** 0..1 filled. For a session this is the resting value; a live run overrides it. */
   p: number;
+  /** For a circuit step: its phase, which round of it this is, and of how many. */
+  block?: string; round?: number; rounds?: number;
+  breathe?: boolean;
   /** The tick this row stands for, if any. Tapping the row removes it. */
   tickId?: Id;
 }
@@ -105,18 +109,22 @@ export const COMING = 3;
 /** A circuit written out step by step. */
 export function flatten(seq: Sequence): StepModel[] {
   const out: StepModel[] = [];
-  for (let r = 1; r <= seq.rounds; r++) {
-    seq.steps.forEach((s, j) => out.push({
-      label: s.name, sub: j === 0 && seq.rounds > 1 ? 'round ' + r : undefined, right: s.seconds + ' s',
-      weight: s.seconds, seconds: s.seconds, rest: s.rest, p: 0, cue: s.rest ? undefined : exercise(s.name)?.cue,
-    }));
-  }
-  (seq.after ?? []).forEach(s => out.push({ label: s.name, right: s.seconds + ' s', weight: s.seconds, seconds: s.seconds, rest: s.rest, p: 0, cue: s.rest ? undefined : exercise(s.name)?.cue }));
+  blocksOf(seq).forEach(b => {
+    for (let r = 1; r <= b.rounds; r++) {
+      b.steps.forEach((s, j) => out.push({
+        label: s.name, right: s.seconds + ' s', weight: s.seconds, seconds: s.seconds, rest: s.rest, breathe: s.breathe, p: 0,
+        // the first step of each round says where we are: the phase, and the round when there are several
+        sub: j !== 0 ? undefined : [b.name || (b.rounds > 1 ? 'round' : ''), b.rounds > 1 ? (b.name ? r + '/' + b.rounds : String(r)) : ''].filter(Boolean).join(' ') || undefined,
+        block: b.name || undefined, round: r, rounds: b.rounds,
+        cue: s.rest ? undefined : exercise(s.name)?.cue ?? (s.breathe ? exercise('Breathe')!.cue : undefined),
+      }));
+    }
+  });
   return out;
 }
 
 function steps(c: Counter, kind: ItemKind, ticks: Tick[], target: number, done: boolean): StepModel[] {
-  if (kind === 'session') return flatten(c.sequence!).map(s => ({ ...s, p: done ? 1 : 0 }));
+  if (kind === 'session') return flatten(leveled(c.sequence!, c.level ?? 0)).map(s => ({ ...s, p: done ? 1 : 0 }));
   if (kind === 'avoid') {
     return ticks.map((t, j) => ({
       label: hhmm(minutesOfDay(t.at)), minute: minutesOfDay(t.at), weight: 1, p: 1, tickId: t.id,
